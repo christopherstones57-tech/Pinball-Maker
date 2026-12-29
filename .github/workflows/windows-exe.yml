@@ -1,0 +1,166 @@
+name: Release builds (Windows exe + browser) and GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check JavaScript syntax
+        run: node scripts/check-syntax.mjs
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+
+      - name: Copy the game into the desktop app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop/app | Out-Null
+          Copy-Item index.html desktop/app/index.html -Force
+          Copy-Item game.json desktop/app/game.json -Force
+          Copy-Item src desktop/app/src -Recurse -Force
+          Copy-Item styles desktop/app/styles -Recurse -Force
+          Copy-Item vendor desktop/app/vendor -Recurse -Force
+          Copy-Item assets desktop/app/assets -Recurse -Force
+
+      - name: Install the Tauri CLI
+        working-directory: desktop
+        run: npm install
+
+      - name: Generate desktop icons
+        working-directory: desktop
+        run: npx tauri icon ../assets/icon.png
+
+      - name: Build the Windows exe
+        working-directory: desktop
+        run: npx tauri build --no-bundle
+
+      - name: Collect the exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $candidates = Get-ChildItem desktop/src-tauri/target/release -Filter *.exe -File
+          $exe = $candidates | Where-Object { $_.Name -match 'pinball' } | Select-Object -First 1
+          if (-not $exe) { $exe = $candidates | Select-Object -First 1 }
+          if (-not $exe) { throw 'Tauri did not produce an exe' }
+          Write-Host "Using $($exe.FullName)"
+          Copy-Item $exe.FullName out/Pinball-Maker-Windows.exe
+          Write-Host "Size: $((Get-Item out/Pinball-Maker-Windows.exe).Length) bytes"
+
+      - name: Build the browser (HTML5) zip
+        shell: pwsh
+        run: |
+          if (-not (Test-Path out)) { New-Item -ItemType Directory -Path out | Out-Null }
+          Compress-Archive -Path index.html,game.json,src,styles,vendor,assets -DestinationPath out/Pinball-Maker-HTML5.zip -Force
+          Write-Host "Size: $((Get-Item out/Pinball-Maker-HTML5.zip).Length) bytes"
+
+      - name: Upload the exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pinball-Maker-Windows
+          path: out/Pinball-Maker-Windows.exe
+          if-no-files-found: error
+
+      - name: Upload the browser build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pinball-Maker-HTML5
+          path: out/Pinball-Maker-HTML5.zip
+          if-no-files-found: error
+
+      - name: Publish the releases for download (dist branch)
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          exe_blob=$(git hash-object -w out/Pinball-Maker-Windows.exe)
+          zip_blob=$(git hash-object -w out/Pinball-Maker-HTML5.zip)
+          tree=$(printf '100644 blob %s\tPinball-Maker-HTML5.zip\n100644 blob %s\tPinball-Maker-Windows.exe\n' "$zip_blob" "$exe_blob" | git mktree)
+          commit=$(printf 'Windows desktop and HTML5 browser builds\n' | git commit-tree "$tree")
+          git push --force origin "${commit}:refs/heads/dist"
+
+      - name: Publish the GitHub release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node --input-type=module -e "import fs from 'node:fs'; console.log(JSON.parse(fs.readFileSync('game.json', 'utf8')).version)")
+          tag="v${version}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip --clobber
+          else
+            gh release create "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip --target "$GITHUB_SHA" --title "Pinball Maker ${tag}" --notes "Pinball Maker ${version}: a neon HD pinball game and table maker — play the built-in table, build your own with bumpers and slingshots, set a PNG/JPG background, save it, and preview instantly. Windows desktop app and HTML5 browser build."
+          fi
+
+  pages:
+    runs-on: ubuntu-latest
+    needs: build-windows
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stage the browser app
+        run: |
+          set -e
+          mkdir -p _site
+          cp -r index.html game.json src styles vendor assets _site/
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  artwork:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render GameJolt artwork with headless Chrome
+        run: |
+          set -e
+          mkdir -p art-out
+          chrome() {
+            google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
+              --force-device-scale-factor=1 --default-background-color=0 \
+              --window-size="$2" --screenshot="$3" "file://$PWD/$1" >/dev/null 2>&1
+          }
+          chrome publishing/artwork/thumbnail.html 1280,720 art-out/thumbnail-1280x720.png
+          chrome publishing/artwork/banner.html 1600,600 art-out/banner-1600x600.png
+          chrome publishing/artwork/cover.html 1260,1000 art-out/cover-1260x1000.png
+          cp assets/icon.png art-out/icon-1024.png
+          cp publishing/artwork/screenshot-*.jpg art-out/
+          ls -la art-out
+
+      - name: Upload GameJolt artwork artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pinball-Maker-GameJolt-Artwork
+          path: art-out/
+          if-no-files-found: error

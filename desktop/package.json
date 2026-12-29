@@ -1,0 +1,13 @@
+{
+  "name": "pinball-maker-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Windows desktop wrapper for Pinball Maker",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}
