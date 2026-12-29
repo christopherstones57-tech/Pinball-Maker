@@ -1,14 +1,14 @@
 // Entry point: the Phaser game configuration and nothing else. Gameplay lives
 // in scenes under src/scenes/.
 
-import { BootScene } from './scenes/BootScene.js';
-import { themeValue } from './theme.js';
+import { PlayScene } from './scenes/PlayScene.js';
+import { MakerScene } from './scenes/MakerScene.js';
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'stage',
-  backgroundColor: themeValue('--bg'),
+  backgroundColor: '#04051a',
 
   scale: {
     // The panel can be any shape, a phone's or a wide window's, and can change
@@ -36,5 +36,5 @@ window.game = new Phaser.Game({
     activePointers: 3
   },
 
-  scene: [BootScene]
+  scene: [PlayScene, MakerScene]
 });

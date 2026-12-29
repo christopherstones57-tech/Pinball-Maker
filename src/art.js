@@ -1,0 +1,474 @@
+// All artwork is drawn in code with the Canvas 2D API and registered as
+// textures. Supersampled (2x) so it stays crisp on a phone screen.
+
+import { TABLE, WALL_DEFS } from './table.js';
+
+function canvasOf(scene, key, w, h, draw) {
+  if (scene.textures.exists(key)) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  draw(ctx, w, h);
+  scene.textures.addCanvas(key, canvas);
+}
+
+const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+
+function glowStroke(ctx, drawPath, color, width, blur) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.shadowColor = color;
+  ctx.shadowBlur = blur;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  drawPath(ctx);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function tracePolyline(ctx, pts) {
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+}
+
+function neonTubes(ctx, color, width, blur = 18) {
+  // outer bloom, then the tube, then a hot white core
+  glowStroke(ctx, (c) => c.arc(270, 270, 246, Math.PI, Math.PI * 2), color, width + 6, blur * 1.7);
+  glowStroke(ctx, (c) => c.arc(270, 270, 246, Math.PI, Math.PI * 2), color, width, blur);
+  glowStroke(ctx, (c) => c.arc(270, 270, 246, Math.PI, Math.PI * 2), '#ffffff', width * 0.35, 4);
+
+  for (const def of WALL_DEFS) {
+    if (!def.pts) continue;
+    const c = hex(def.color);
+    glowStroke(ctx, (g) => tracePolyline(g, def.pts), c, width + 5, blur * 1.5);
+    glowStroke(ctx, (g) => tracePolyline(g, def.pts), c, width, blur);
+    glowStroke(ctx, (g) => tracePolyline(g, def.pts), '#ffffff', width * 0.32, 3);
+  }
+
+  // slingshot neon frames are drawn per layout by the scene, not baked here
+}
+
+function ambientGlow(ctx, x, y, r, color, alpha) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.restore();
+}
+
+export function makeTableBackdrop(scene) {
+  canvasOf(scene, 'table-bg', 1080, 1920, (ctx) => {
+    ctx.scale(2, 2);
+    drawBackdrop(ctx, null);
+  });
+}
+
+// The playfield backdrop: either the built-in neon artwork or the player's
+// uploaded photo (cover-cropped into the 540 x 960 playfield) with the neon
+// walls, drain and lane marks kept on top so the table still plays clearly.
+function drawBackdrop(ctx, photo) {
+  if (photo) {
+    const iw = photo.naturalWidth || photo.width;
+    const ih = photo.naturalHeight || photo.height;
+    const k = Math.max(540 / iw, 960 / ih);
+    const dw = iw * k;
+    const dh = ih * k;
+    ctx.drawImage(photo, (540 - dw) / 2, (960 - dh) / 2, dw, dh);
+
+    // dark veil so the walls, bumpers and ball read clearly over any photo
+    ctx.fillStyle = 'rgba(8,6,32,0.40)';
+    ctx.fillRect(0, 0, 540, 960);
+    const veil = ctx.createLinearGradient(0, 0, 0, 960);
+    veil.addColorStop(0, 'rgba(6,8,30,0.60)');
+    veil.addColorStop(0.3, 'rgba(6,8,30,0.10)');
+    veil.addColorStop(0.72, 'rgba(6,8,30,0.14)');
+    veil.addColorStop(1, 'rgba(6,8,30,0.68)');
+    ctx.fillStyle = veil;
+    ctx.fillRect(0, 0, 540, 960);
+  } else {
+    // deep playfield gradient
+    const bg = ctx.createLinearGradient(0, 0, 0, 960);
+    bg.addColorStop(0, '#0a0d2e');
+    bg.addColorStop(0.45, '#140c3a');
+    bg.addColorStop(1, '#07061c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 540, 960);
+
+    // ambient coloured pools of light
+    ambientGlow(ctx, 150, 400, 170, 'rgba(46,230,255,0.55)', 0.5);
+    ambientGlow(ctx, 344, 400, 170, 'rgba(255,63,180,0.55)', 0.5);
+    ambientGlow(ctx, 247, 285, 190, 'rgba(255,179,31,0.5)', 0.42);
+    ambientGlow(ctx, 270, 760, 260, 'rgba(154,107,255,0.5)', 0.3);
+
+    // subtle diamond grid texture
+    ctx.save();
+    ctx.strokeStyle = 'rgba(130,150,255,0.06)';
+    ctx.lineWidth = 1;
+    for (let i = -960; i < 960; i += 44) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 960, 960);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(i + 960, 0);
+      ctx.lineTo(i, 960);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // centre emblem behind the top bumper
+    ctx.save();
+    ctx.translate(247, 285);
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 2;
+    for (const r of [58, 84, 112]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // star field in the lower playfield
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (let i = 0; i < 70; i++) {
+      const x = 30 + rnd() * 430;
+      const y = 500 + rnd() * 420;
+      ctx.fillStyle = `rgba(180,200,255,${0.08 + rnd() * 0.2})`;
+      ctx.fillRect(x, y, 1.6, 1.6);
+    }
+
+    // playfield title
+    ctx.save();
+    ctx.font = '900 34px -apple-system, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = '#ff3fb4';
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillText('N E O N', 247, 590);
+    ctx.font = '700 15px -apple-system, system-ui, sans-serif';
+    ctx.shadowColor = '#2ee6ff';
+    ctx.fillStyle = 'rgba(160,240,255,0.85)';
+    ctx.fillText('P I N B A L L', 247, 614);
+    ctx.restore();
+  }
+
+  // glowing lane inserts along the dome (kept for both backdrops)
+  const domeColors = ['#2ee6ff', '#ff3fb4', '#ffb31f', '#9a6bff', '#4dffb8'];
+  for (let i = 0; i <= 16; i++) {
+    const a = Math.PI + (Math.PI * i) / 16;
+    const x = 270 + Math.cos(a) * 224;
+    const y = 270 + Math.sin(a) * 224;
+    const col = domeColors[i % domeColors.length];
+    ctx.save();
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x, y, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // neon walls and slings
+  neonTubes(ctx, '#2ee6ff', 5, 16);
+
+  // drain mouth
+  ctx.save();
+  const drain = ctx.createLinearGradient(0, 880, 0, 960);
+  drain.addColorStop(0, 'rgba(255,40,90,0)');
+  drain.addColorStop(1, 'rgba(255,40,90,0.42)');
+  ctx.fillStyle = drain;
+  ctx.fillRect(100, 880, 300, 80);
+  ctx.strokeStyle = 'rgba(255,60,110,0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(104, 902);
+  ctx.lineTo(396, 902);
+  ctx.stroke();
+  ctx.restore();
+
+  // launch lane chevrons
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,179,60,0.55)';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const y = 760 - i * 26;
+    ctx.beginPath();
+    ctx.moveTo(482, y + 10);
+    ctx.lineTo(493, y);
+    ctx.lineTo(504, y + 10);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // outer cabinet frame
+  ctx.save();
+  ctx.strokeStyle = 'rgba(120,140,255,0.28)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, 538, 958);
+  ctx.restore();
+}
+
+// Texture key for a background data URL, stable across scene restarts.
+function tableBgKey(bg) {
+  let h = 7;
+  for (let i = 0; i < bg.length; i += 89) h = (h * 31 + bg.charCodeAt(i)) | 0;
+  return `table-bg-custom-${bg.length}-${h}`;
+}
+
+// Returns the texture key to show now and, when a custom photo must still be
+// decoded, calls onReady(key) once its texture exists.
+export function applyTableBackdrop(scene, bg, onReady) {
+  makeTableBackdrop(scene);
+  if (!bg) return 'table-bg';
+
+  const key = tableBgKey(bg);
+  if (scene.textures.exists(key)) {
+    if (onReady) onReady(key);
+    return key;
+  }
+
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1920;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+    drawBackdrop(ctx, img);
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+    scene.textures.addCanvas(key, canvas);
+    if (onReady) onReady(key);
+  };
+  img.onerror = () => {
+    if (onReady) onReady('table-bg');
+  };
+  img.src = bg;
+  return 'table-bg';
+}
+
+export const bumperTexKey = (b) => `bumper-${b.color.toString(16)}-${b.r}`;
+export const bumperTexSize = (r) => Math.ceil(r * 1.55 * 2 * 4); // texture 4x, halo to the edge
+
+// Lighten a colour toward white, for the hot inner light of a bumper.
+function lighten(color, k) {
+  const r = (color >> 16) & 255;
+  const g = (color >> 8) & 255;
+  const b = color & 255;
+  const mix = (c) => Math.round(c + (255 - c) * k);
+  return (mix(r) << 16) | (mix(g) << 8) | mix(b);
+}
+
+export function makeBumperTexture(scene, b) {
+  const key = bumperTexKey(b);
+  const size = bumperTexSize(b.r);
+  canvasOf(scene, key, size, size, (ctx) => {
+    ctx.scale(4, 4);
+    const c = size / 8;
+    const R = b.r;
+    const col = hex(b.color);
+    const hot = hex(lighten(b.color, 0.62));
+
+    // halo
+    const halo = ctx.createRadialGradient(c, c, R * 0.86, c, c, R * 1.55);
+    halo.addColorStop(0, col);
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, size / 4, size / 4);
+    ctx.globalAlpha = 1;
+
+    // outer ring: radius = collision radius
+    ctx.save();
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 11;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = R * 0.22;
+    ctx.beginPath();
+    ctx.arc(c, c, R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(c, c, R, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // glowing face disc
+    const face = ctx.createRadialGradient(c - 5, c - 6, 2, c, c, R * 0.84);
+    face.addColorStop(0, '#ffffff');
+    face.addColorStop(0.35, hot);
+    face.addColorStop(0.8, col);
+    face.addColorStop(1, '#101436');
+    ctx.fillStyle = face;
+    ctx.beginPath();
+    ctx.arc(c, c, R * 0.84, 0, Math.PI * 2);
+    ctx.fill();
+
+    // spokes
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(Math.PI / 4);
+      ctx.beginPath();
+      ctx.moveTo(R * 0.42, 0);
+      ctx.lineTo(R * 0.7, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // cap
+    ctx.fillStyle = '#0a1030';
+    ctx.beginPath();
+    ctx.arc(c, c, R * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = hot;
+    ctx.beginPath();
+    ctx.arc(c, c, R * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(c - 2.4, c - 2.4, R * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  return key;
+}
+
+export function makeBumperTextures(scene, layout) {
+  for (const b of layout.bumpers) makeBumperTexture(scene, b);
+}
+
+export function makeBallTexture(scene) {
+  canvasOf(scene, 'ball', 96, 96, (ctx) => {
+    ctx.scale(2, 2);
+    const cx = 24;
+    const cy = 24;
+    const r = 11;
+
+    const steel = ctx.createRadialGradient(18, 17, 1, cx, cy, r + 1);
+    steel.addColorStop(0, '#ffffff');
+    steel.addColorStop(0.25, '#e8f4ff');
+    steel.addColorStop(0.55, '#9fb4d8');
+    steel.addColorStop(0.85, '#4a5a7e');
+    steel.addColorStop(1, '#1b2238');
+    ctx.fillStyle = steel;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // rim light
+    ctx.strokeStyle = 'rgba(160,220,255,0.8)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 0.7, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+
+    // specular
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.beginPath();
+    ctx.ellipse(18.5, 15.5, 2.6, 1.8, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.beginPath();
+    ctx.arc(28, 30, 0.9, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+// Flippers: glowing capsules built for one flipper spec { len, r }. The
+// texture is 4x world units, with the pivot point at (r + pad, halfHeight), so
+// the image is placed at the pivot with setOrigin(0.55-ish) and rotated there.
+const FLIPPER_PAD = 6;
+
+export const flipperOrigin = (spec) => {
+  const totalW = spec.len + spec.r * 2 + FLIPPER_PAD * 2;
+  return {
+    x: (spec.r + FLIPPER_PAD) / totalW,
+    y: 0.5,
+    w: totalW,
+    h: spec.r * 2 + FLIPPER_PAD * 2
+  };
+};
+
+export function makeFlipperTextures(scene) {
+  const draw = (key, spec, color, hot) => {
+    const o = flipperOrigin(spec);
+    const W = Math.ceil(o.w * 4);
+    const H = Math.ceil(o.h * 4);
+    canvasOf(scene, key, W, H, (ctx) => {
+      ctx.scale(4, 4);
+      const x0 = spec.r + FLIPPER_PAD;
+      const x1 = x0 + spec.len;
+      const cy = o.h / 2;
+      const r = spec.r;
+
+      ctx.lineCap = 'round';
+      ctx.save();
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = r * 2;
+      ctx.beginPath();
+      ctx.moveTo(x0, cy);
+      ctx.lineTo(x1, cy);
+      ctx.stroke();
+      ctx.restore();
+
+      const grad = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+      grad.addColorStop(0, hot);
+      grad.addColorStop(0.45, color);
+      grad.addColorStop(1, '#160b34');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = r * 1.55;
+      ctx.beginPath();
+      ctx.moveTo(x0, cy);
+      ctx.lineTo(x1, cy);
+      ctx.stroke();
+
+      // hot core highlight
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 3, cy - r * 0.3);
+      ctx.lineTo(x1 - 3, cy - r * 0.3);
+      ctx.stroke();
+
+      // pivot cap
+      ctx.fillStyle = '#0d1230';
+      ctx.beginPath();
+      ctx.arc(x0, cy, r * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x0, cy, r * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = hot;
+      ctx.beginPath();
+      ctx.arc(x0, cy, r * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  };
+
+  draw('flipper-l', TABLE.flippers.L, '#2ee6ff', '#d6fbff');
+  draw('flipper-r', TABLE.flippers.R, '#ff3fb4', '#ffd1ee');
+}
