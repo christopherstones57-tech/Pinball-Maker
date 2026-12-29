@@ -55,19 +55,21 @@ The installer and portable exe appear in `desktop/dist/`.
 ## 3. Artwork
 
 Ready PNGs are produced by the GitHub Actions workflow (it converts the
-`publishing/artwork/*.svg` designs with rsvg-convert and collects the real
-game screenshots) and are published on the `artwork` branch, so these URLs
+`publishing/artwork/*.svg` designs with rsvg-convert and collects the game
+screenshots) and are published on the `artwork` branch, so these URLs
 download directly:
 
-- Thumbnail (1280×720): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/thumbnail-1280x720.png`
+- Title picture / thumbnail (1280×720): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/thumbnail-1280x720.png`
 - Header banner (1600×600): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/banner-1600x600.png`
 - Cover (1260×1000): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/cover-1260x1000.png`
 - App icon (1024×1024): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/icon-1024.png`
-- Screenshots: `screenshot-play-phone.jpg`, `screenshot-play-desktop.jpg`,
-  `screenshot-maker-phone.jpg`, `screenshot-maker-desktop.jpg` on the same branch.
+- Screenshots: `screenshot-play-phone.jpg`, `screenshot-play-landscape.jpg`,
+  `screenshot-maker-phone.jpg`, `screenshot-maker-desktop.jpg`,
+  `screenshot-creator-desktop.jpg`, `screenshot-tables-desktop.jpg` on the
+  same branch.
 
-Upload the thumbnail as the game **Thumbnail**, the banner as the game
-**Header**, and the screenshots in the **Media** gallery.
+Upload the thumbnail as the game **Thumbnail** (title picture), the banner as
+the game **Header**, and the screenshots in the **Media** gallery.
 
 ## 4. Listing copy
 
