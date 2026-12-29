@@ -40,7 +40,7 @@ export function computeLayout(width, height, orientation = getOrientation()) {
       landscape: false,
       hud: { x: 0, y: 0, w: width, h: hud },
       area,
-      zoom: Math.min(area.w / 540, area.h / 960),
+      zoom: Math.min(area.w / 540, area.h / 1920),
       rotation: 0,
       band: coarse ? { x: 0, y: height - bandH, w: width, h: bandH } : null
     };
@@ -56,7 +56,7 @@ export function computeLayout(width, height, orientation = getOrientation()) {
     landscape: true,
     hud: { x: 0, y: 0, w: width, h: hud },
     area,
-    zoom: Math.min(area.w / 960, area.h / 540),
+    zoom: Math.min(area.w / 1920, area.h / 540),
     rotation: Math.PI / 2,
     band: coarse ? { x: 0, y: hud, w: bandW, h: height - hud } : null
   };

@@ -113,15 +113,15 @@ export class MakerScene extends Phaser.Scene {
   // ---------- world ----------
 
   buildWorld() {
-    this.world.add(this.add.image(270, 480, 'table-bg').setDisplaySize(540, 960));
+    this.world.add(this.add.image(TABLE.W / 2, TABLE.H / 2, 'table-bg').setDisplaySize(TABLE.W, TABLE.H));
     this.bgImg = this.world.list[this.world.list.length - 1];
     this.applyBg = () => {
       if (!this.bgImg || !this.bgImg.active) return;
       const key = applyTableBackdrop(this, this.layout.bg, (k) => {
-        if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(k).setDisplaySize(540, 960);
+        if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(k).setDisplaySize(TABLE.W, TABLE.H);
       });
       if (key !== 'table-bg' || !this.layout.bg) {
-        this.bgImg.setTexture(key).setDisplaySize(540, 960);
+        this.bgImg.setTexture(key).setDisplaySize(TABLE.W, TABLE.H);
       }
     };
     this.applyBg();
@@ -646,11 +646,18 @@ export class MakerScene extends Phaser.Scene {
     const area = { x: 0, y: top, w, h: Math.max(140, h - top - strip) };
     this.area = area;
     this.stripH = strip;
-    this.zoom = lay.landscape ? Math.min(area.w / 960, area.h / 540) : Math.min(area.w / 540, area.h / 960);
+    this.zoom = lay.landscape
+      ? Math.min(area.w / TABLE.H, area.h / TABLE.W)
+      : Math.min(area.w / TABLE.W, area.h / TABLE.H);
 
-    this.tableRoot.setPosition(area.x + area.w / 2, area.y + area.h / 2);
+    const L = TABLE.H / 2 - 480;
+    const rot = lay.rotation;
+    this.tableRoot.setPosition(
+      area.x + area.w / 2 + Math.sin(rot) * this.zoom * L,
+      area.y + area.h / 2 - Math.cos(rot) * this.zoom * L
+    );
     this.tableRoot.setScale(this.zoom);
-    this.tableRoot.setRotation(lay.rotation);
+    this.tableRoot.setRotation(rot);
 
     this.layoutBars(lay, area, strip);
     this.drawGrid();
@@ -724,12 +731,12 @@ export class MakerScene extends Phaser.Scene {
     g.clear();
     if (!this.snapOn) return;
     g.fillStyle(0x8fa2ff, 0.22);
-    for (let x = GRID; x < 540; x += GRID) {
-      for (let y = GRID; y < 960; y += GRID) g.fillCircle(x, y, 1.6);
+    for (let x = GRID; x < TABLE.W; x += GRID) {
+      for (let y = GRID; y < TABLE.H; y += GRID) g.fillCircle(x, y, 1.6);
     }
     g.lineStyle(1, 0x8fa2ff, 0.06);
-    for (let x = GRID * 2; x < 540; x += GRID * 2) g.lineBetween(x, 0, x, 960);
-    for (let y = GRID * 2; y < 960; y += GRID * 2) g.lineBetween(0, y, 540, y);
+    for (let x = GRID * 2; x < TABLE.W; x += GRID * 2) g.lineBetween(x, 0, x, TABLE.H);
+    for (let y = GRID * 2; y < TABLE.H; y += GRID * 2) g.lineBetween(0, y, TABLE.W, y);
   }
 
   drawOverlay(time) {
@@ -1032,13 +1039,13 @@ export class MakerScene extends Phaser.Scene {
   }
 
   inTable(pt) {
-    return pt.x >= 0 && pt.x <= 540 && pt.y >= 0 && pt.y <= 960;
+    return pt.x >= 0 && pt.x <= TABLE.W && pt.y >= 0 && pt.y <= TABLE.H;
   }
 
   clampToTable(x, y) {
     return {
-      x: Math.max(34, Math.min(436, x)),
-      y: Math.max(40, Math.min(880, y))
+      x: Math.max(34, Math.min(TABLE.W - 104, x)),
+      y: Math.max(40, Math.min(TABLE.H - 80, y))
     };
   }
 
@@ -1319,7 +1326,7 @@ export class MakerScene extends Phaser.Scene {
       return;
     }
     const W = 810;
-    const H = 1440;
+    const H = Math.round((W / TABLE.W) * TABLE.H);
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;

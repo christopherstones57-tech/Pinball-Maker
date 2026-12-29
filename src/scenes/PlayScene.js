@@ -43,6 +43,9 @@ export class PlayScene extends Phaser.Scene {
     this.btnHeld = { left: false, right: false, plunge: false };
     this.joyHeld = { left: false, right: false, plunge: false };
     this.joyPointer = null;
+    this.padPrev = { a: false, y: false };
+    this.tiltOffset = 0;
+    this.tiltCooldown = 0;
     this.pointerActions = new Map();
     this.launchedOnce = false;
   }
@@ -93,16 +96,16 @@ export class PlayScene extends Phaser.Scene {
     this.tableRoot = this.add.container(0, 0).setDepth(10);
     this.world = this.add.container(-270, -480);
     this.tableRoot.add(this.world);
-    const bg = this.add.image(270, 480, 'table-bg').setDisplaySize(540, 960);
+    const bg = this.add.image(TABLE.W / 2, TABLE.H / 2, 'table-bg').setDisplaySize(TABLE.W, TABLE.H);
     this.bgImg = bg;
     this.world.add(bg);
     this.applyBg = () => {
       if (!this.bgImg || !this.bgImg.active) return;
       const key = applyTableBackdrop(this, this.layout.bg, (k) => {
-        if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(k).setDisplaySize(540, 960);
+        if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(k).setDisplaySize(TABLE.W, TABLE.H);
       });
       if (key !== 'table-bg' || !this.layout.bg) {
-        this.bgImg.setTexture(key).setDisplaySize(540, 960);
+        this.bgImg.setTexture(key).setDisplaySize(TABLE.W, TABLE.H);
       }
     };
     this.applyBg();
@@ -143,7 +146,7 @@ export class PlayScene extends Phaser.Scene {
     // Launch hint arrow above the lane: pulses while the ball waits in the
     // plunger lane and has not been launched yet.
     this.hintArrow = this.add
-      .image(TABLE.lane.spawnX, 742, 'icon-arrow-up')
+      .image(TABLE.lane.spawnX, TABLE.lane.restY - 160, 'icon-arrow-up')
       .setDisplaySize(26, 26)
       .setTint(0xffc04d);
     this.world.add(this.hintArrow);
@@ -343,12 +346,45 @@ export class PlayScene extends Phaser.Scene {
     this.lay = lay;
     this.hud.layout(lay);
 
-    this.tableRoot.setPosition(lay.area.x + lay.area.w / 2, lay.area.y + lay.area.h / 2);
-    this.tableRoot.setScale(lay.zoom);
-    this.tableRoot.setRotation(lay.rotation);
+    // The table is two screens high: fit its width to the play area and let
+    // the camera scroll along its length following the ball.
+    this.zoom = lay.rotation ? lay.area.h / TABLE.W : lay.area.w / TABLE.W;
+    this.tableRoot.setScale(this.zoom);
+    const span = lay.rotation ? lay.area.w : lay.area.h;
+    this.viewHalf = span / 2 / this.zoom;
+    this.camY = null;
+    this.updateCamera(0);
 
     this.layoutControls(lay);
     this.layoutOverlays(lay);
+  }
+
+  // Scrolls the table so the camera sits slightly ahead of the ball along its
+  // direction of travel, clamped to the ends of the table.
+  updateCamera(dt) {
+    if (!this.lay) return;
+    const area = this.lay.area;
+    const b = this.sim.ball;
+    let target = TABLE.H - this.viewHalf;
+    if (b.active) {
+      const lead = Phaser.Math.Clamp(b.vy * 0.28, -200, 220);
+      target = b.y + lead;
+    }
+    const minY = this.viewHalf;
+    const maxY = TABLE.H - this.viewHalf;
+    if (minY >= maxY) target = TABLE.H / 2;
+    else target = Phaser.Math.Clamp(target, minY, maxY);
+
+    if (this.camY === null || this.camY === undefined) this.camY = target;
+    else this.camY += (target - this.camY) * (1 - Math.exp(-dt * 5));
+
+    const cx = area.x + area.w / 2;
+    const cy = area.y + area.h / 2;
+    const rot = this.lay.rotation + this.tiltOffset;
+    const s = this.zoom;
+    const local = this.camY - 480;
+    this.tableRoot.setRotation(rot);
+    this.tableRoot.setPosition(cx + Math.sin(rot) * s * local, cy - Math.cos(rot) * s * local);
   }
 
   layoutControls(lay) {
@@ -452,13 +488,17 @@ export class PlayScene extends Phaser.Scene {
     }
 
     if (this.state === 'gameover') {
+      const pad = this.readGamepad();
       if (
         Phaser.Input.Keyboard.JustDown(this.cursors.space) ||
         Phaser.Input.Keyboard.JustDown(this.keyEnter) ||
-        Phaser.Input.Keyboard.JustDown(this.keyR)
+        Phaser.Input.Keyboard.JustDown(this.keyR) ||
+        (pad.a && !this.padPrev.a)
       ) {
         this.restartGame();
       }
+      this.padPrev.a = pad.a;
+      this.padPrev.y = pad.y;
       this.renderWorld(time, dt);
       return;
     }
@@ -472,9 +512,22 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
 
-    // One set of intentions: keys, side buttons and the joystick all set these.
-    const left = this.cursors.left.isDown || this.keyA.isDown || this.btnHeld.left || this.joyHeld.left;
-    const right = this.cursors.right.isDown || this.keyD.isDown || this.btnHeld.right || this.joyHeld.right;
+    if (this.tiltCooldown > 0) this.tiltCooldown = Math.max(0, this.tiltCooldown - dt);
+
+    // Gamepad: left trigger flips left, right trigger flips right, A launches
+    // the ball, Y tilts the table.
+    const pad = this.readGamepad();
+    if (pad.a && !this.padPrev.a && this.sim.ball.inLane) {
+      this.sim.plunger = Math.max(this.sim.plunger, 0.92);
+      haptic('tick');
+    }
+    if (pad.y && !this.padPrev.y) this.tiltTable();
+    this.padPrev.a = pad.a;
+    this.padPrev.y = pad.y;
+
+    // One set of intentions: keys, side buttons, gamepad and the joystick.
+    const left = this.cursors.left.isDown || this.keyA.isDown || this.btnHeld.left || this.joyHeld.left || pad.lt;
+    const right = this.cursors.right.isDown || this.keyD.isDown || this.btnHeld.right || this.joyHeld.right || pad.rt;
     const plunge = this.cursors.space.isDown || this.btnHeld.plunge || this.joyHeld.plunge;
 
     this.sim.setFlipper('L', left);
@@ -485,8 +538,51 @@ export class PlayScene extends Phaser.Scene {
     this.renderWorld(time, dt);
   }
 
+  readGamepad() {
+    const out = { lt: false, rt: false, a: false, y: false };
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return out;
+    let pad = null;
+    try {
+      const pads = navigator.getGamepads();
+      for (const p of pads) {
+        if (p && p.connected) {
+          pad = p;
+          break;
+        }
+      }
+    } catch (e) {
+      return out;
+    }
+    if (!pad || !pad.buttons) return out;
+    const down = (i) => {
+      const b = pad.buttons[i];
+      return !!(b && (b.pressed || b.value > 0.35));
+    };
+    out.lt = down(6);
+    out.rt = down(7);
+    out.a = down(0);
+    out.y = down(3);
+    return out;
+  }
+
+  tiltTable() {
+    if (this.tiltCooldown > 0) return;
+    this.tiltCooldown = 0.35;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.sim.nudge(side);
+    this.tiltOffset = 0.045 * side;
+    haptic('impact');
+  }
+
   renderWorld(time, dt) {
     const sim = this.sim;
+
+    // table tilt nudge easing back to level
+    if (this.tiltOffset !== 0) {
+      this.tiltOffset *= Math.exp(-dt * 9);
+      if (Math.abs(this.tiltOffset) < 0.0015) this.tiltOffset = 0;
+    }
+    this.updateCamera(dt);
 
     // blocks: hit flashes, spinner rotation, dropped targets, lit lanes
     this.blockViews.forEach((view, i) => view.update(sim.rt[i], time));
@@ -502,7 +598,7 @@ export class PlayScene extends Phaser.Scene {
     // plunger head + spring in the launch lane
     const laneX = TABLE.lane.x0 + 6;
     const laneW = TABLE.lane.x1 - TABLE.lane.x0 - 12;
-    const restTop = 902;
+    const restTop = TABLE.lane.restY;
     const headY = restTop - 10 + sim.plunger * TABLE.lane.retract;
     g.fillStyle(0xff7a1f, 0.55);
     g.fillRect(laneX, headY, laneW, restTop - headY + 4);
@@ -631,6 +727,8 @@ export class PlayScene extends Phaser.Scene {
     this.btnHeld.right = false;
     this.btnHeld.plunge = false;
     if (this.joyHeld) this.releaseJoystick();
+    this.padPrev.a = true;
+    this.padPrev.y = true;
     this.sim.plungerHeld = false;
     this.overScore.setText(String(this.score));
     this.over.setVisible(true);
@@ -645,7 +743,12 @@ export class PlayScene extends Phaser.Scene {
       this.btnHeld.right = false;
       this.btnHeld.plunge = false;
       if (this.joyHeld) this.releaseJoystick();
+      this.padPrev.a = true;
+      this.padPrev.y = true;
       this.sim.plungerHeld = false;
+    } else {
+      this.padPrev.a = true;
+      this.padPrev.y = true;
     }
   }
 

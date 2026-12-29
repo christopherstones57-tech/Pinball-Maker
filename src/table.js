@@ -1,28 +1,29 @@
 // The table's fixed geometry and physics constants. Everything is in world
-// units: a 540 x 960 portrait playfield with the launch lane on the right.
-// Bumpers and slingshots are editable, and live in a layout (see tableData.js).
+// units: a 540 x 1920 portrait playfield (two screens high) with the launch
+// lane on the right. Bumpers and other blocks are editable, and live in a
+// layout (see tableData.js).
 
 export const TABLE = {
   W: 540,
-  H: 960,
+  H: 1920,
   ballR: 11,
   gravity: 1500,
   maxSpeed: 2600,
-  drainY: 940,
+  drainY: 1900,
 
   lane: {
     x0: 470,
     x1: 516,
     top: 430,
-    restY: 902,
+    restY: 1862,
     retract: 18,
     spawnX: 493,
-    spawnY: 891
+    spawnY: 1851
   },
 
   flippers: {
-    L: { px: 130, py: 858, len: 98, r: 12, rest: 0.46, up: -0.52 },
-    R: { px: 364, py: 858, len: 98, r: 12, rest: Math.PI - 0.46, up: Math.PI + 0.52 }
+    L: { px: 130, py: 1818, len: 98, r: 12, rest: 0.46, up: -0.52 },
+    R: { px: 364, py: 1818, len: 98, r: 12, rest: Math.PI - 0.46, up: Math.PI + 0.52 }
   }
 };
 
@@ -31,10 +32,10 @@ export const TABLE = {
 // WALL_SEGMENTS, so the art and the physics always agree.
 export const WALL_DEFS = [
   { kind: 'arc', cx: 270, cy: 270, r: 246, a0: Math.PI, a1: Math.PI * 2, n: 44, e: 0.45, color: 0x2ee6ff },
-  { pts: [[516, 270], [516, 902]], e: 0.42, color: 0xff3fb4 },
-  { pts: [[470, 902], [470, 430]], e: 0.42, color: 0xff3fb4 },
-  { pts: [[470, 560], [404, 760], [378, 872]], e: 0.42, color: 0x9a6bff },
-  { pts: [[24, 270], [24, 560], [90, 760], [114, 872]], e: 0.42, color: 0x2ee6ff }
+  { pts: [[516, 270], [516, 1862]], e: 0.42, color: 0xff3fb4 },
+  { pts: [[470, 1862], [470, 430]], e: 0.42, color: 0xff3fb4 },
+  { pts: [[470, 1520], [404, 1720], [378, 1832]], e: 0.42, color: 0x9a6bff },
+  { pts: [[24, 270], [24, 1520], [90, 1720], [114, 1832]], e: 0.42, color: 0x2ee6ff }
 ];
 
 export const WALL_SEGMENTS = [];

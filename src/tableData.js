@@ -31,8 +31,8 @@ export function defaultLayout() {
       { type: 'bumper', x: 150, y: 400, r: 30, bounce: 0.55, points: 100, color: 0x2ee6ff },
       { type: 'bumper', x: 344, y: 400, r: 30, bounce: 0.55, points: 100, color: 0xff3fb4 },
       { type: 'bumper', x: 247, y: 285, r: 32, bounce: 0.55, points: 150, color: 0xffb31f },
-      { type: 'sling', x: 93.7, y: 708, rot: 0, flip: false, scale: 1, kick: 780, points: 50, color: 0xff3fb4 },
-      { type: 'sling', x: 400.3, y: 708, rot: 0, flip: true, scale: 1, kick: 780, points: 50, color: 0x2ee6ff }
+      { type: 'sling', x: 93.7, y: 1668, rot: 0, flip: false, scale: 1, kick: 780, points: 50, color: 0xff3fb4 },
+      { type: 'sling', x: 400.3, y: 1668, rot: 0, flip: true, scale: 1, kick: 780, points: 50, color: 0x2ee6ff }
     ]
   };
 }
@@ -144,7 +144,7 @@ function drawThumbBlock(ctx, b, k) {
 export function buildThumbnail(layout) {
   try {
     const W = 144;
-    const H = 256;
+    const H = Math.round((W / 540) * 1920);
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -169,20 +169,20 @@ export function buildThumbnail(layout) {
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(24 * k, 270 * k);
-    ctx.lineTo(24 * k, 560 * k);
-    ctx.lineTo(114 * k, 872 * k);
+    ctx.lineTo(24 * k, 1520 * k);
+    ctx.lineTo(114 * k, 1832 * k);
     ctx.moveTo(516 * k, 270 * k);
-    ctx.lineTo(516 * k, 902 * k);
+    ctx.lineTo(516 * k, 1862 * k);
     ctx.stroke();
 
     // flippers
     ctx.strokeStyle = 'rgba(143,162,255,0.55)';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(130 * k, 858 * k);
-    ctx.lineTo(220 * k, 898 * k);
-    ctx.moveTo(364 * k, 858 * k);
-    ctx.lineTo(274 * k, 898 * k);
+    ctx.moveTo(130 * k, 1818 * k);
+    ctx.lineTo(220 * k, 1858 * k);
+    ctx.moveTo(364 * k, 1818 * k);
+    ctx.lineTo(274 * k, 1858 * k);
     ctx.stroke();
 
     for (const b of (layout && layout.blocks) || []) drawThumbBlock(ctx, b, k);

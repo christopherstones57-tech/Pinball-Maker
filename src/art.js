@@ -63,102 +63,109 @@ function ambientGlow(ctx, x, y, r, color, alpha) {
 }
 
 export function makeTableBackdrop(scene) {
-  canvasOf(scene, 'table-bg', 1080, 1920, (ctx) => {
+  canvasOf(scene, 'table-bg', 1080, TABLE.H * 2, (ctx) => {
     ctx.scale(2, 2);
     drawBackdrop(ctx, null);
   });
 }
 
 // The playfield backdrop: either the built-in neon artwork or the player's
-// uploaded photo (cover-cropped into the 540 x 960 playfield) with the neon
+// uploaded photo (cover-cropped into the 540 x 1920 playfield) with the neon
 // walls, drain and lane marks kept on top so the table still plays clearly.
 function drawBackdrop(ctx, photo) {
+  const W = TABLE.W;
+  const H = TABLE.H;
   if (photo) {
     const iw = photo.naturalWidth || photo.width;
     const ih = photo.naturalHeight || photo.height;
-    const k = Math.max(540 / iw, 960 / ih);
+    const k = Math.max(W / iw, H / ih);
     const dw = iw * k;
     const dh = ih * k;
-    ctx.drawImage(photo, (540 - dw) / 2, (960 - dh) / 2, dw, dh);
+    ctx.drawImage(photo, (W - dw) / 2, (H - dh) / 2, dw, dh);
 
     // dark veil so the walls, bumpers and ball read clearly over any photo
     ctx.fillStyle = 'rgba(8,6,32,0.40)';
-    ctx.fillRect(0, 0, 540, 960);
-    const veil = ctx.createLinearGradient(0, 0, 0, 960);
+    ctx.fillRect(0, 0, W, H);
+    const veil = ctx.createLinearGradient(0, 0, 0, H);
     veil.addColorStop(0, 'rgba(6,8,30,0.60)');
     veil.addColorStop(0.3, 'rgba(6,8,30,0.10)');
     veil.addColorStop(0.72, 'rgba(6,8,30,0.14)');
     veil.addColorStop(1, 'rgba(6,8,30,0.68)');
     ctx.fillStyle = veil;
-    ctx.fillRect(0, 0, 540, 960);
+    ctx.fillRect(0, 0, W, H);
   } else {
     // deep playfield gradient
-    const bg = ctx.createLinearGradient(0, 0, 0, 960);
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, '#0a0d2e');
-    bg.addColorStop(0.45, '#140c3a');
+    bg.addColorStop(0.25, '#140c3a');
+    bg.addColorStop(0.6, '#0e0b34');
     bg.addColorStop(1, '#07061c');
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 540, 960);
+    ctx.fillRect(0, 0, W, H);
 
-    // ambient coloured pools of light
+    // ambient coloured pools of light on both screens
     ambientGlow(ctx, 150, 400, 170, 'rgba(46,230,255,0.55)', 0.5);
     ambientGlow(ctx, 344, 400, 170, 'rgba(255,63,180,0.55)', 0.5);
     ambientGlow(ctx, 247, 285, 190, 'rgba(255,179,31,0.5)', 0.42);
-    ambientGlow(ctx, 270, 760, 260, 'rgba(154,107,255,0.5)', 0.3);
+    ambientGlow(ctx, 150, 1300, 190, 'rgba(46,230,255,0.45)', 0.4);
+    ambientGlow(ctx, 344, 1300, 190, 'rgba(255,63,180,0.45)', 0.4);
+    ambientGlow(ctx, 250, 820, 240, 'rgba(154,107,255,0.5)', 0.32);
+    ambientGlow(ctx, 270, 1740, 260, 'rgba(154,107,255,0.5)', 0.3);
 
     // subtle diamond grid texture
     ctx.save();
     ctx.strokeStyle = 'rgba(130,150,255,0.06)';
     ctx.lineWidth = 1;
-    for (let i = -960; i < 960; i += 44) {
+    for (let i = -H; i < H; i += 44) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
-      ctx.lineTo(i + 960, 960);
+      ctx.lineTo(i + H, H);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(i + 960, 0);
-      ctx.lineTo(i, 960);
+      ctx.moveTo(i + H, 0);
+      ctx.lineTo(i, H);
       ctx.stroke();
     }
     ctx.restore();
 
-    // centre emblem behind the top bumper
+    // centre emblems behind the top bumper and the middle of the table
     ctx.save();
-    ctx.translate(247, 285);
     ctx.strokeStyle = 'rgba(255,255,255,0.10)';
     ctx.lineWidth = 2;
-    for (const r of [58, 84, 112]) {
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.stroke();
+    for (const [ex, ey] of [[247, 285], [270, 1100]]) {
+      for (const r of [58, 84, 112]) {
+        ctx.beginPath();
+        ctx.arc(ex, ey, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
-    // star field in the lower playfield
+    // star field across the playfield
     let seed = 7;
     const rnd = () => {
       seed = (seed * 16807) % 2147483647;
       return seed / 2147483647;
     };
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 150; i++) {
       const x = 30 + rnd() * 430;
-      const y = 500 + rnd() * 420;
+      const y = 500 + rnd() * 1340;
       ctx.fillStyle = `rgba(180,200,255,${0.08 + rnd() * 0.2})`;
       ctx.fillRect(x, y, 1.6, 1.6);
     }
 
-    // playfield title
+    // playfield title in the middle of the table
     ctx.save();
     ctx.font = '900 34px -apple-system, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.shadowColor = '#ff3fb4';
     ctx.shadowBlur = 22;
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.fillText('N E O N', 247, 590);
+    ctx.fillText('N E O N', 250, 1040);
     ctx.font = '700 15px -apple-system, system-ui, sans-serif';
     ctx.shadowColor = '#2ee6ff';
     ctx.fillStyle = 'rgba(160,240,255,0.85)';
-    ctx.fillText('P I N B A L L', 247, 614);
+    ctx.fillText('P I N B A L L', 250, 1064);
     ctx.restore();
   }
 
@@ -183,31 +190,31 @@ function drawBackdrop(ctx, photo) {
     ctx.restore();
   }
 
-  // neon walls and slings
+  // neon walls and rails
   neonTubes(ctx, '#2ee6ff', 5, 16);
 
-  // drain mouth
+  // drain mouth at the bottom of the table
   ctx.save();
-  const drain = ctx.createLinearGradient(0, 880, 0, 960);
+  const drain = ctx.createLinearGradient(0, H - 80, 0, H);
   drain.addColorStop(0, 'rgba(255,40,90,0)');
   drain.addColorStop(1, 'rgba(255,40,90,0.42)');
   ctx.fillStyle = drain;
-  ctx.fillRect(100, 880, 300, 80);
+  ctx.fillRect(100, H - 80, 300, 80);
   ctx.strokeStyle = 'rgba(255,60,110,0.45)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(104, 902);
-  ctx.lineTo(396, 902);
+  ctx.moveTo(104, TABLE.lane.restY);
+  ctx.lineTo(396, TABLE.lane.restY);
   ctx.stroke();
   ctx.restore();
 
-  // launch lane chevrons
+  // launch lane chevrons near the plunger
   ctx.save();
   ctx.strokeStyle = 'rgba(255,179,60,0.55)';
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   for (let i = 0; i < 4; i++) {
-    const y = 760 - i * 26;
+    const y = TABLE.lane.restY - 200 - i * 26;
     ctx.beginPath();
     ctx.moveTo(482, y + 10);
     ctx.lineTo(493, y);
@@ -220,7 +227,7 @@ function drawBackdrop(ctx, photo) {
   ctx.save();
   ctx.strokeStyle = 'rgba(120,140,255,0.28)';
   ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, 538, 958);
+  ctx.strokeRect(1, 1, W - 2, H - 2);
   ctx.restore();
 }
 
@@ -247,7 +254,7 @@ export function applyTableBackdrop(scene, bg, onReady) {
   img.onload = () => {
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
-    canvas.height = 1920;
+    canvas.height = TABLE.H * 2;
     const ctx = canvas.getContext('2d');
     ctx.scale(2, 2);
     drawBackdrop(ctx, img);

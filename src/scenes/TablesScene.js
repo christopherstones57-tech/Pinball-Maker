@@ -212,14 +212,13 @@ export class TablesScene extends Phaser.Scene {
     const thumbTop = -ch / 2 + 8;
     const thumbBottom = nameY - 16;
     const maxH = Math.max(20, thumbBottom - thumbTop);
-    const thumbH = Math.min(maxH, (cw - 20) / (144 / 256));
-    const thumbW = thumbH * (144 / 256);
+    const thumbH = Math.min(maxH, (cw - 20) / (144 / 512));
+    const thumbW = thumbH * (144 / 512);
     const thumbCy = thumbTop + maxH / 2;
 
     let thumbKey = null;
     if (item.thumb) thumbKey = this.ensureThumbTexture(`thumb-${item.id}-${item.updatedAt}`, item.thumb);
-    const thumb = this.add.image(0, thumbCy, thumbKey || 'ui-chip').setDisplaySize(thumbW, thumbH);
-    container.add(thumb);
+    const thumb = this.add.image(0, thumbCy, thumbKey || 'ui-chip').setDisplaySize(thumbW, thumbH);    container.add(thumb);
     if (!thumbKey && item.thumb) {
       const key = `thumb-${item.id}-${item.updatedAt}`;
       if (!this.pendingThumbs.has(key)) this.pendingThumbs.set(key, []);

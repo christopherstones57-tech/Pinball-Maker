@@ -159,6 +159,14 @@ export class PinballSim {
     }
   }
 
+  // Tilt nudge: a quick shove of the table gives the ball a small kick.
+  nudge(side = 1) {
+    const b = this.ball;
+    if (!b.active) return;
+    b.vx += side * 180;
+    b.vy -= 80;
+  }
+
   update(dt) {
     if (this.paused) return;
     this.time += dt;
@@ -219,7 +227,7 @@ export class PinballSim {
         b.y = LANE_REST_Y + this.plunger * TABLE.lane.retract;
       } else if (this.plunger > 0.04) {
         this.plungerReleased = true;
-        b.vy = -(680 + this.plunger * 940);
+        b.vy = -(1000 + this.plunger * 1600);
         this.plunger = 0;
       } else {
         this.plunger = 0;
@@ -517,7 +525,7 @@ export class PinballSim {
   }
 
   checkDrain(b) {
-    if (!b.inLane && b.y > 966) {
+    if (!b.inLane && b.y > TABLE.drainY + 26) {
       b.active = false;
       if (this.onDrain) this.onDrain();
     }
