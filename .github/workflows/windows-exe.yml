@@ -114,18 +114,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Render GameJolt artwork with headless Chrome
+      - name: Render GameJolt artwork
         run: |
           set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq librsvg2-bin
           mkdir -p art-out
-          chrome() {
-            google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
-              --force-device-scale-factor=1 --default-background-color=0 \
-              --window-size="$2" --screenshot="$3" "file://$PWD/$1" >/dev/null 2>&1
-          }
-          chrome publishing/artwork/thumbnail.html 1280,720 art-out/thumbnail-1280x720.png
-          chrome publishing/artwork/banner.html 1600,600 art-out/banner-1600x600.png
-          chrome publishing/artwork/cover.html 1260,1000 art-out/cover-1260x1000.png
+          rsvg-convert -w 1280 -h 720 publishing/artwork/thumbnail.svg -o art-out/thumbnail-1280x720.png
+          rsvg-convert -w 1600 -h 600 publishing/artwork/banner.svg -o art-out/banner-1600x600.png
+          rsvg-convert -w 1260 -h 1000 publishing/artwork/cover.svg -o art-out/cover-1260x1000.png
           cp assets/icon.png art-out/icon-1024.png
           cp publishing/artwork/screenshot-*.jpg art-out/
           ls -la art-out

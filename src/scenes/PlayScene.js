@@ -8,14 +8,14 @@ import {
   makeTableBackdrop,
   applyTableBackdrop,
   makeBumperTextures,
-  bumperTexKey,
-  bumperTexSize,
   makeBallTexture,
   makeFlipperTextures,
   flipperOrigin
 } from '../art.js';
 import { makeUiTextures } from '../uiart.js';
-import { loadActiveLayout, slingPoints } from '../tableData.js';
+import { loadActiveLayout } from '../tableData.js';
+import { makeBlockTextures } from '../blockart.js';
+import { BlockView } from '../blockview.js';
 import { Hud } from '../hud.js';
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
@@ -48,7 +48,8 @@ export class PlayScene extends Phaser.Scene {
 
     // Textures are generated once and kept by the game's texture manager.
     makeTableBackdrop(this);
-    makeBumperTextures(this, this.layout);
+    makeBumperTextures(this, this.layout.blocks);
+    makeBlockTextures(this, this.layout.blocks);
     makeBallTexture(this);
     makeFlipperTextures(this);
     makeUiTextures(this);
@@ -61,6 +62,9 @@ export class PlayScene extends Phaser.Scene {
     this.sim.onSlingHit = (i) => this.onSlingHit(i);
     this.sim.onFlipperHit = () => haptic('flipper');
     this.sim.onDrain = () => this.onDrain();
+    this.sim.onTargetHit = (i) => this.onBlockScore(i, 0xffb31f, 'target');
+    this.sim.onSpinnerScore = (i, points) => this.onBlockScore(i, 0x4dffb8, 'spinner', points);
+    this.sim.onRolloverHit = (i) => this.onBlockScore(i, 0x9a6bff, 'rollover');
 
     this.buildTable();
     this.hud = new Hud(this);
@@ -98,38 +102,11 @@ export class PlayScene extends Phaser.Scene {
     };
     this.applyBg();
 
-    // glowing slingshot bodies, below the ball
-    const sg = this.add.graphics();
-    this.layout.slings.forEach((s) => {
-      const [A, B, C] = slingPoints(s);
-      sg.fillStyle(0x160b3a, 0.95);
-      sg.fillTriangle(A.x, A.y, B.x, B.y, C.x, C.y);
-      sg.lineStyle(2, s.color, 0.85);
-      sg.strokeTriangle(A.x, A.y, B.x, B.y, C.x, C.y);
-    });
-    this.world.add(sg);
+    // Every block in the layout: bumpers, slingshots, drop targets, spinners,
+    // rollover lanes, guides, walls and decorative lights.
+    this.blockViews = this.layout.blocks.map((b) => new BlockView(this, this.world, b));
 
-    // bumpers (+ additive glow overlays)
-    this.bumperImgs = [];
-    this.bumperGlows = [];
-    this.layout.bumpers.forEach((b, i) => {
-      const sizeWorld = bumperTexSize(b.r) / 4;
-      const img = this.add.image(b.x, b.y, bumperTexKey(b)).setDisplaySize(sizeWorld, sizeWorld);
-      const glow = this.add
-        .image(b.x, b.y, 'glow-white')
-        .setDisplaySize(sizeWorld * 1.9, sizeWorld * 1.9)
-        .setTint(b.color)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(0);
-      this.world.add(img);
-      this.world.add(glow);
-      this.bumperImgs.push({ img, sizeWorld });
-      this.bumperGlows.push(glow);
-    });
-    // The ball is drawn after every bumper and flipper, so blit it up last.
-    // (The fx graphics and ball are created below, in order.)
-
-    // dynamic graphics: slingshot flashes, plunger
+    // dynamic graphics: plunger
     this.fx = this.add.graphics();
     this.world.add(this.fx);
 
@@ -457,14 +434,8 @@ export class PlayScene extends Phaser.Scene {
   renderWorld(time, dt) {
     const sim = this.sim;
 
-    // bumpers: pulse and glow while lit
-    this.layout.bumpers.forEach((b, i) => {
-      const f = sim.flash[i];
-      const s = this.bumperImgs[i];
-      const size = s.sizeWorld * (1 + 0.13 * f);
-      s.img.setDisplaySize(size, size);
-      this.bumperGlows[i].setAlpha(0.8 * f);
-    });
+    // blocks: hit flashes, spinner rotation, dropped targets, lit lanes
+    this.blockViews.forEach((view, i) => view.update(sim.rt[i], time));
 
     // flippers
     this.flipperImgs.L.setRotation(sim.flippers.L.angle);
@@ -473,17 +444,6 @@ export class PlayScene extends Phaser.Scene {
     // dynamic graphics
     const g = this.fx;
     g.clear();
-
-    this.layout.slings.forEach((s, i) => {
-      const f = sim.slingFlash[i];
-      if (f > 0.01) {
-        const [A, B, C] = slingPoints(s);
-        g.fillStyle(0xffffff, 0.85 * f);
-        g.fillTriangle(A.x, A.y, B.x, B.y, C.x, C.y);
-        g.lineStyle(4, 0xffffff, 0.9 * f);
-        g.lineBetween(A.x, A.y, C.x, C.y);
-      }
-    });
 
     // plunger head + spring in the launch lane
     const laneX = TABLE.lane.x0 + 6;
@@ -525,17 +485,23 @@ export class PlayScene extends Phaser.Scene {
   }
 
   onBumperHit(i) {
-    const b = this.layout.bumpers[i];
-    this.addScore(b.points, b.x, b.y - 44, 0xb8fbff);
+    const b = this.layout.blocks[i];
+    this.addScore(b.points, b.x, b.y - 44, b.color);
     haptic('bumper');
   }
 
   onSlingHit(i) {
-    const s = this.layout.slings[i];
-    const [A, B, C] = slingPoints(s);
-    const cx = (A.x + B.x + C.x) / 3;
-    const cy = (A.y + B.y + C.y) / 3;
-    this.addScore(s.points, cx, cy - 26, 0xffd1ee);
+    const s = this.layout.blocks[i];
+    this.addScore(s.points, s.x, s.y - 26, s.color ?? 0xff3fb4);
+    haptic('tick');
+  }
+
+  onBlockScore(i, colorHex, kind, pointsOverride) {
+    const b = this.layout.blocks[i];
+    const points = pointsOverride ?? b.points ?? 50;
+    this.addScore(points, b.x, b.y - 30, colorHex);
+    if (kind === 'target') haptic('bumper');
+    else haptic('tick');
   }
 
   addScore(points, wx, wy, colorHex) {

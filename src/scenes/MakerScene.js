@@ -1,15 +1,14 @@
-// The Table Maker: pick a block from the palette, drag it onto the table,
-// move it, rotate slingshots, select it to tweak its settings, duplicate or
-// delete it, with grid snapping, undo, clear, save (the saved layout becomes
-// the active table) and a live Preview button that plays the table at once.
+// The Table Maker: pick any built-in block from the palette, drag it onto the
+// table, move and rotate it, and tweak its own settings panel (radius, bounce,
+// points, colours, counts, delays, spin speed, ...). Duplicate, delete, grid
+// snapping, undo, clear, save (the saved layout becomes the active table) and
+// a live Preview button that plays the table at once.
 
 import { TABLE } from '../table.js';
 import { computeLayout, COARSE } from '../layout.js';
 import {
   makeTableBackdrop,
   applyTableBackdrop,
-  makeBumperTexture,
-  bumperTexSize,
   makeBallTexture,
   makeFlipperTextures,
   flipperOrigin
@@ -18,21 +17,15 @@ import { makeUiTextures } from '../uiart.js';
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
 import { makeChipButton } from '../chip.js';
-import {
-  GRID,
-  BUMPER_COLORS,
-  SLING_COLOR,
-  slingPoints,
-  isSlingHit,
-  loadActiveLayout,
-  saveActiveLayout,
-  getDraft,
-  setDraft
-} from '../tableData.js';
+import { GRID, loadActiveLayout, saveActiveLayout, getDraft, setDraft } from '../tableData.js';
+import { BLOCK_TYPES, BLOCK_KINDS, makeBlock } from '../blocks.js';
+import { makeBlockTextures } from '../blockart.js';
+import { BlockView } from '../blockview.js';
 
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const BAR_H = 50;
-const SLING_COLOR_LUCIDE = 0xffb31f;
+const ROW_H = 34;
+const NUM_ROWS = 4;
 
 export class MakerScene extends Phaser.Scene {
   constructor() {
@@ -42,7 +35,7 @@ export class MakerScene extends Phaser.Scene {
   init() {
     this.layout = getDraft() || loadActiveLayout();
     this.undoStack = [];
-    this.selected = null;
+    this.selected = null; // index into layout.blocks
     this.mode = 'move'; // 'move' | 'place'
     this.paletteKind = 'bumper';
     this.snapOn = true;
@@ -56,10 +49,13 @@ export class MakerScene extends Phaser.Scene {
     makeBallTexture(this);
     makeFlipperTextures(this);
     makeUiTextures(this);
-    for (const b of this.layout.bumpers) makeBumperTexture(this, b);
+    makeBlockTextures(this, this.layout.blocks);
     registerIcons(
       this,
-      ['undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'grid-3x3', 'circle-dot', 'triangle', 'image-up', 'image-off'],
+      [
+        'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'grid-3x3',
+        'image-up', 'image-off', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
+      ],
       96,
       '#ffffff'
     );
@@ -107,11 +103,8 @@ export class MakerScene extends Phaser.Scene {
     this.gridGfx = this.add.graphics();
     this.world.add(this.gridGfx);
 
-    this.slingGfx = this.add.graphics();
-    this.world.add(this.slingGfx);
-
-    this.bumperLayer = this.add.container(0, 0);
-    this.world.add(this.bumperLayer);
+    this.blockLayer = this.add.container(0, 0);
+    this.world.add(this.blockLayer);
 
     // static flippers, so the playfield reads exactly like the real table
     for (const side of ['L', 'R']) {
@@ -129,19 +122,14 @@ export class MakerScene extends Phaser.Scene {
     this.overlay = this.add.graphics();
     this.world.add(this.overlay);
 
-    this.bumperSprites = [];
+    this.blockViews = [];
+    this.rebuildBlocks();
   }
 
-  rebuildSprites() {
-    for (const s of this.bumperSprites) s.img.destroy();
-    this.bumperSprites = [];
-    for (const b of this.layout.bumpers) {
-      const key = makeBumperTexture(this, b);
-      const size = bumperTexSize(b.r) / 4;
-      const img = this.add.image(b.x, b.y, key).setDisplaySize(size, size);
-      this.bumperLayer.add(img);
-      this.bumperSprites.push({ img, size });
-    }
+  rebuildBlocks() {
+    makeBlockTextures(this, this.layout.blocks);
+    for (const v of this.blockViews) v.destroy();
+    this.blockViews = this.layout.blocks.map((b) => new BlockView(this, this.blockLayer, b));
   }
 
   // ---------- chrome ----------
@@ -165,7 +153,6 @@ export class MakerScene extends Phaser.Scene {
     this.btnSave = mk('save', () => this.saveTable());
     this.btnPlay = mk('play', () => this.playTable(), true);
 
-    // bottom strip (palette + hint)
     this.stripGfx = this.add.graphics().setDepth(D - 2);
     this.hintText = this.add
       .text(0, 0, '', { fontFamily: SANS, fontSize: '11px', fontStyle: '700', color: '#8fa2ff', align: 'center' })
@@ -176,71 +163,69 @@ export class MakerScene extends Phaser.Scene {
   buildPalette() {
     const D = 220;
     this.palette = this.add.container(0, 0).setDepth(D);
-    this.bumperChip = makeChipButton(this, {
-      icon: 'circle-dot',
-      size: 48,
-      hot: true,
-      tint: 0x2ee6ff,
-      depth: D + 1,
-      onTap: () => this.setPaletteKind('bumper')
-    });
-    this.slingChip = makeChipButton(this, {
-      icon: 'triangle',
-      size: 48,
-      tint: 0xff3fb4,
-      depth: D + 1,
-      onTap: () => this.setPaletteKind('sling')
-    });
-    this.paletteLabel = this.add
-      .text(0, 0, 'PLACE: BUMPER', { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#b8c2ff' })
-      .setOrigin(0, 0.5)
-      .setDepth(D + 1);
+    this.chips = {};
+    for (const kind of BLOCK_KINDS) {
+      const type = BLOCK_TYPES[kind];
+      const chip = makeChipButton(this, {
+        icon: type.icon,
+        size: 40,
+        tint: type.tint,
+        depth: D + 1,
+        onTap: () => this.setPaletteKind(kind)
+      });
+      this.palette.add(chip.container);
+      this.chips[kind] = chip;
+    }
   }
 
   buildPanel() {
     const D = 300;
     this.panel = this.add.container(0, 0).setDepth(D).setVisible(false);
     this.panelBg = this.add.graphics();
+    this.panel.add(this.panelBg);
 
     this.panelTitle = this.add
       .text(0, 0, '', { fontFamily: SANS, fontSize: '13px', fontStyle: '800', color: '#8fa2ff' })
       .setOrigin(0, 0.5);
+    this.panel.add(this.panelTitle);
 
     const mkBtn = (icon, onTap, hot = false) => {
-      const c = makeChipButton(this, { icon, size: 42, hot, depth: D + 1, onTap });
+      const c = makeChipButton(this, { icon, size: 34, hot, depth: D + 1, onTap });
       this.panel.add(c.container);
       return c;
     };
     this.btnRot = mkBtn('rotate-cw', () => this.rotateSelected());
-    this.btnMinus = mkBtn('minus', () => this.stepSelected(-1));
-    this.btnPlus = mkBtn('plus', () => this.stepSelected(1));
     this.btnDup = mkBtn('copy', () => this.duplicateSelected());
     this.btnDel = mkBtn('trash-2', () => this.deleteSelected(), true);
 
-    this.panelValue = this.add
-      .text(0, 0, '', { fontFamily: SANS, fontSize: '14px', fontStyle: '800', color: '#ffffff', align: 'center' })
-      .setOrigin(0.5);
-
-    this.swatchGfx = this.add.graphics();
-    this.swatches = [];
-    for (let i = 0; i < BUMPER_COLORS.length; i++) {
-      const zone = this.add.zone(0, 0, 40, 40).setInteractive({ useHandCursor: true });
-      zone.on('pointerup', () => this.setSelectedColor(i));
-      this.panel.add(zone);
-      this.swatches.push(zone);
+    // a pool of numeric setting rows (label, -, value, +)
+    this.rows = [];
+    for (let i = 0; i < NUM_ROWS; i++) {
+      const label = this.add
+        .text(0, 0, '', { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#8fa2ff' })
+        .setOrigin(0, 0.5);
+      const value = this.add
+        .text(0, 0, '', { fontFamily: SANS, fontSize: '14px', fontStyle: '800', color: '#ffffff', align: 'center' })
+        .setOrigin(0.5);
+      const row = { label, value, field: null };
+      row.minus = mkBtn('minus', () => this.stepField(row.field, -1));
+      row.plus = mkBtn('plus', () => this.stepField(row.field, 1));
+      this.panel.add([label, value]);
+      this.rows.push(row);
     }
 
-    this.panel.add([
-      this.panelBg,
-      this.swatchGfx,
-      this.panelTitle,
-      this.panelValue,
-      this.btnRot.container,
-      this.btnMinus.container,
-      this.btnPlus.container,
-      this.btnDup.container,
-      this.btnDel.container
-    ]);
+    // one colour-swatch row, shared by every colour field
+    this.swatchRow = { label: this.add.text(0, 0, '', {
+      fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#8fa2ff'
+    }).setOrigin(0, 0.5), field: null, zones: [], colors: [] };
+    this.swatchGfx = this.add.graphics();
+    this.panel.add([this.swatchRow.label, this.swatchGfx]);
+    for (let i = 0; i < 5; i++) {
+      const zone = this.add.zone(0, 0, 34, 34).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => this.setSwatch(i));
+      this.panel.add(zone);
+      this.swatchRow.zones.push(zone);
+    }
   }
 
   buildToast() {
@@ -281,14 +266,7 @@ export class MakerScene extends Phaser.Scene {
 
     this.layoutBars(lay, area, strip);
     this.drawGrid();
-
-    if (this.selected) {
-      this.drawWorld();
-      this.drawOverlay(this.selectedTime);
-    } else {
-      this.refresh();
-    }
-    this.updatePanel();
+    this.refresh();
   }
 
   layoutBars(lay, area, strip) {
@@ -296,7 +274,6 @@ export class MakerScene extends Phaser.Scene {
     const h = lay.height;
     const barTop = lay.hud.y;
 
-    // toolbar
     const g = this.barBg;
     g.clear();
     g.fillStyle(0x0b0e2c, 0.96);
@@ -313,7 +290,7 @@ export class MakerScene extends Phaser.Scene {
     const cyTop = barTop + BAR_H / 2 - 1;
     btns.forEach((b, i) => b.setSize(bw).setPos(pad + bw / 2 + i * (bw + gap), cyTop));
 
-    // bottom strip
+    // bottom strip with the block palette
     const sy = h - strip;
     const sg = this.stripGfx;
     sg.clear();
@@ -322,18 +299,19 @@ export class MakerScene extends Phaser.Scene {
     sg.fillStyle(0x9a6bff, 0.8);
     sg.fillRect(0, sy, w, 2);
 
-    // palette: two cards with captions
-    const cardY = sy + strip * (COARSE ? 0.42 : 0.5) - 2;
-    this.bumperChip.setSize(46).setPos(w / 2 - 64, cardY);
-    this.slingChip.setPos(w / 2 + 64, cardY);
-    this.paletteLabel.setPosition(w / 2 - 30, cardY).setOrigin(0, 0.5);
+    const n = BLOCK_KINDS.length;
+    const chipPad = 10;
+    const chipGap = 5;
+    const size = Math.min(44, (w - chipPad * 2 - chipGap * (n - 1)) / n);
+    const total = size * n + chipGap * (n - 1);
+    const cy = sy + (COARSE ? strip * 0.4 : strip * 0.46);
+    BLOCK_KINDS.forEach((kind, i) => {
+      this.chips[kind].setSize(size).setPos(w / 2 - total / 2 + size / 2 + i * (size + chipGap), cy);
+    });
 
     this.hintText.setPosition(w / 2, sy + strip - 14);
-    this.hintText.setText(
-      COARSE ? 'Tap a palette block, then tap the table — drag blocks to move' : 'Drag blocks to move · R rotate · C copy · Del remove · Ctrl+Z undo · G grid · Enter preview'
-    );
-
-    this.palette.setVisible(!this.selected);
+    this.hintText.setFontSize(w < 420 ? 10 : 11);
+    this.updatePalette();
   }
 
   // ---------- drawing ----------
@@ -351,42 +329,24 @@ export class MakerScene extends Phaser.Scene {
     for (let y = GRID * 2; y < 960; y += GRID * 2) g.lineBetween(0, y, 540, y);
   }
 
-  drawWorld() {
-    this.rebuildSprites();
-
-    const g = this.slingGfx;
-    g.clear();
-    this.layout.slings.forEach((s) => {
-      const [A, B, C] = slingPoints(s);
-      g.fillStyle(0x160b3a, 0.95);
-      g.fillTriangle(A.x, A.y, B.x, B.y, C.x, C.y);
-      g.lineStyle(3, s.color, 0.95);
-      g.strokeTriangle(A.x, A.y, B.x, B.y, C.x, C.y);
-      g.lineStyle(6, 0xffffff, 0.25);
-      g.lineBetween(A.x, A.y, C.x, C.y);
-      g.lineStyle(3, s.color, 1);
-      g.lineBetween(A.x, A.y, C.x, C.y);
-      const cx = (A.x + B.x + C.x) / 3;
-      const cy = (A.y + B.y + C.y) / 3;
-      g.fillStyle(0xffffff, 0.9);
-      g.fillCircle(cx, cy, 3);
-    });
-  }
-
   drawOverlay(time) {
     const g = this.overlay;
     g.clear();
-    const sel = this.selected;
-    if (!sel) return;
+    const b = this.selectedBlock();
+    if (!b) return;
 
+    const type = BLOCK_TYPES[b.type];
+    const box = type.bounds(b);
     const pulse = 0.6 + 0.4 * Math.sin(time / 170);
-    if (sel.kind === 'bumper') {
-      const b = this.layout.bumpers[sel.index];
-      if (!b) return;
-      g.lineStyle(3, 0xffffff, pulse);
-      g.strokeCircle(b.x, b.y, b.r + 12);
-      g.lineStyle(1.5, 0x2ee6ff, 0.9);
-      g.strokeCircle(b.x, b.y, b.r + 18);
+    const pad = 8;
+    g.lineStyle(2.5, 0xffffff, pulse);
+    g.strokeRoundedRect(box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2, 10);
+    g.lineStyle(1.5, 0x2ee6ff, 0.85);
+    g.strokeRoundedRect(box.x - pad - 4, box.y - pad - 4, box.w + pad * 2 + 8, box.h + pad * 2 + 8, 13);
+    g.fillStyle(0xffffff, 0.9);
+    g.fillCircle(b.x, b.y, 3.4);
+
+    if (b.type === 'bumper') {
       const hx = b.x + (b.r + 18) * Math.SQRT1_2;
       const hy = b.y + (b.r + 18) * Math.SQRT1_2;
       g.fillStyle(0xffffff, 1);
@@ -395,21 +355,11 @@ export class MakerScene extends Phaser.Scene {
       g.strokeCircle(hx, hy, 8);
       g.fillStyle(0x0a1030, 1);
       g.fillCircle(hx, hy, 2.5);
-    } else {
-      const s = this.layout.slings[sel.index];
-      if (!s) return;
-      const pts = slingPoints(s);
-      g.lineStyle(3, 0xffffff, pulse);
-      g.strokeTriangle(pts[0].x, pts[0].y, pts[1].x, pts[1].y, pts[2].x, pts[2].y);
-      g.lineStyle(2, SLING_COLOR_LUCIDE, pulse);
-      g.strokeCircle(s.x, s.y, 26);
-      g.fillStyle(0xffffff, 0.9);
-      g.fillCircle(s.x, s.y, 4);
     }
   }
 
   refresh() {
-    this.drawWorld();
+    this.rebuildBlocks();
     this.drawOverlay(this.time ? this.time.now : 0);
     this.updatePalette();
     this.updatePanel();
@@ -417,17 +367,20 @@ export class MakerScene extends Phaser.Scene {
   }
 
   updatePalette() {
-    this.bumperChip.setActive(this.paletteKind === 'bumper' || this.mode !== 'place');
-    this.slingChip.setActive(this.paletteKind === 'sling' || this.mode !== 'place');
-    if (this.mode === 'place') {
-      this.bumperChip.setActive(this.paletteKind === 'bumper');
-      this.slingChip.setActive(this.paletteKind === 'sling');
-      this.paletteLabel.setText(this.paletteKind === 'bumper' ? 'TAP THE TABLE TO PLACE A BUMPER' : 'TAP THE TABLE TO PLACE A SLINGSHOT');
-    } else {
-      this.bumperChip.setActive(true);
-      this.slingChip.setActive(true);
-      this.paletteLabel.setText('PALETTE');
+    for (const kind of BLOCK_KINDS) {
+      this.chips[kind].setActive(this.mode !== 'place' || this.paletteKind === kind);
+      this.chips[kind].setHot(this.mode === 'place' && this.paletteKind === kind);
     }
+    if (this.mode === 'place') {
+      this.hintText.setText(`TAP THE TABLE TO PLACE: ${BLOCK_TYPES[this.paletteKind].label}`);
+    } else {
+      this.hintText.setText(
+        COARSE
+          ? 'Tap a block, then tap the table — drag blocks to move, tap to edit'
+          : 'Drag to move · R rotate · C copy · Del remove · Ctrl+Z undo · G grid · Enter preview'
+      );
+    }
+    this.palette.setVisible(!this.selectedBlock());
   }
 
   updateBar() {
@@ -436,95 +389,157 @@ export class MakerScene extends Phaser.Scene {
     this.btnBgClear.setActive(!!this.layout.bg);
   }
 
-  updatePanel() {
-    const sel = this.selected;
-    if (!sel || (!this.panel)) {
-      this.panel.setVisible(false);
-      this.palette.setVisible(true);
-      return;
-    }
-    const isBumper = sel.kind === 'bumper';
-    const item = isBumper ? this.layout.bumpers[sel.index] : this.layout.slings[sel.index];
-    if (!item) {
-      this.selected = null;
-      this.panel.setVisible(false);
-      this.palette.setVisible(true);
-      return;
-    }
-
-    this.panel.setVisible(true);
-    this.palette.setVisible(false);
-
-    this.panelTitle.setText(isBumper ? 'BUMPER' : 'SLINGSHOT');
-    this.panelValue.setText(isBumper ? `${item.points} PTS  ·  SIZE ${item.r}` : `${item.points} PTS`);
-    this.btnRot.container.setVisible(!isBumper);
-
-    this.layoutPanel(isBumper);
+  selectedBlock() {
+    return this.selected === null ? null : this.layout.blocks[this.selected] || null;
   }
 
-  layoutPanel(isBumper) {
+  fieldValue(b, f) {
+    return f.get ? f.get(b) : b[f.key] ?? 0;
+  }
+
+  formatField(f, v) {
+    const dec = f.decimals ?? 0;
+    const text = dec > 0 ? v.toFixed(dec) : String(Math.round(v));
+    return text + (f.suffix || '');
+  }
+
+  // ---------- settings panel ----------
+
+  updatePanel() {
+    const b = this.selectedBlock();
+    if (!b) {
+      this.panel.setVisible(false);
+      this.palette.setVisible(true);
+      return;
+    }
+
+    const type = BLOCK_TYPES[b.type];
+    this.panel.setVisible(true);
+    this.palette.setVisible(false);
+    this.panelTitle.setText(type.label);
+    this.btnRot.container.setVisible(type.rotatable);
+
+    const numeric = type.fields.filter((f) => f.kind === 'number');
+    const color = type.fields.find((f) => f.kind === 'color') || null;
+
+    this.rows.forEach((row, i) => {
+      const f = numeric[i] || null;
+      row.field = f;
+      const on = !!f;
+      row.label.setVisible(on);
+      row.value.setVisible(on);
+      row.minus.container.setVisible(on);
+      row.plus.container.setVisible(on);
+      if (on) {
+        row.label.setText(f.label);
+        row.value.setText(this.formatField(f, this.fieldValue(b, f)));
+      }
+    });
+
+    this.swatchRow.field = color;
+    this.swatchRow.label.setVisible(!!color);
+    this.swatchRow.zones.forEach((z) => z.setVisible(!!color));
+    if (color) this.swatchRow.label.setText(color.label);
+    this.swatchRow.colors = color ? color.colors : [];
+
+    this.layoutPanel(numeric.length, !!color);
+  }
+
+  layoutPanel(numCount, hasColor) {
     const w = this.lay.width;
     const h = this.lay.height;
-    const strip = this.stripH;
-    const sel = this.selected;
+    const b = this.selectedBlock();
+    if (!b) return;
 
-    const pw = Math.min(400, w - 16);
-    const ph = isBumper ? 116 : 66;
+    const pw = Math.min(430, w - 12);
+    const ph = 46 + numCount * ROW_H + (hasColor ? 38 : 0) + 8;
     const px = w / 2 - pw / 2;
-    const py = h - strip - ph - 6;
+    const py = h - this.stripH - ph - 6;
 
     const g = this.panelBg;
     g.clear();
-    g.fillStyle(0x0d0f2e, 0.96);
+    g.fillStyle(0x0d0f2e, 0.97);
     g.fillRoundedRect(px, py, pw, ph, 16);
     g.lineStyle(2, 0x9a6bff, 0.9);
     g.strokeRoundedRect(px, py, pw, ph, 16);
     g.lineStyle(1, 0x2ee6ff, 0.35);
     g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
 
-    this.panelTitle.setPosition(px + 16, py + 18);
+    this.panelTitle.setPosition(px + 14, py + 22);
 
-    const bs = 40;
-    const by1 = py + 48;
-    let bx = px + 16 + bs / 2;
-    this.btnMinus.setSize(bs).setPos(bx, by1);
-    bx += bs + 4;
-    this.panelValue.setPosition(bx + (pw - 16 - bx - bs - 4 - 2 * (bs + 6)) / 2, by1);
-    bx = px + pw - 16;
-    this.btnDel.setSize(bs).setPos(bx - bs / 2, by1);
+    // title-row action buttons, right aligned
+    const bs = 32;
+    let bx = px + pw - 14 - bs / 2;
+    this.btnDel.setSize(bs).setPos(bx, py + 22);
     bx -= bs + 6;
-    this.btnDup.setSize(bs).setPos(bx - bs / 2, by1);
+    this.btnDup.setSize(bs).setPos(bx, py + 22);
     bx -= bs + 6;
-    this.btnPlus.setSize(bs).setPos(bx - bs / 2, by1);
+    this.btnRot.setSize(bs).setPos(bx, py + 22);
 
-    if (!isBumper) {
-      this.swatchGfx.clear();
-      // center the value between minus and plus
-      this.panelValue.setX((px + 16 + bs + 4 + (bx - bs - 12)) / 2);
-      return;
-    }
+    const plusX = px + pw - 30;
+    const minusX = px + pw - 104;
+    const valueX = (plusX + minusX) / 2;
 
-    const by2 = py + 88;
-    this.btnRot.setSize(bs).setPos(px + 16 + bs / 2, by2);
+    this.rows.forEach((row, i) => {
+      if (!row.field) return;
+      const cy = py + 46 + i * ROW_H + ROW_H / 2 - 4;
+      row.label.setPosition(px + 14, cy);
+      row.value.setPosition(valueX, cy);
+      row.minus.setSize(30).setPos(minusX, cy);
+      row.plus.setSize(30).setPos(plusX, cy);
+    });
 
     const sg = this.swatchGfx;
     sg.clear();
-    const item = this.layout.bumpers[sel.index];
-    const startX = px + 16 + bs + 18;
-    const avail = px + pw - 16 - startX;
-    const gap = Math.min(40, avail / this.swatches.length);
-    const sw = Math.min(30, gap - 8);
-    for (let i = 0; i < this.swatches.length; i++) {
-      const x = startX + (i + 0.5) * gap;
-      const z = this.swatches[i];
-      z.setPosition(x, by2);
-      z.setSize(sw + 6, sw + 6);
-      if (z.input && z.input.hitArea && z.input.hitArea.setSize) z.input.hitArea.setSize(sw + 6, sw + 6);
-      sg.fillStyle(BUMPER_COLORS[i], 1);
-      sg.fillCircle(x, by2, sw / 2);
-      sg.lineStyle(item.color === BUMPER_COLORS[i] ? 3.5 : 1.5, 0xffffff, item.color === BUMPER_COLORS[i] ? 1 : 0.45);
-      sg.strokeCircle(x, by2, sw / 2);
+    if (hasColor) {
+      const f = this.swatchRow.field;
+      const cy = py + 46 + numCount * ROW_H + 16;
+      this.swatchRow.label.setPosition(px + 14, cy);
+      const startX = px + 104;
+      const avail = px + pw - 20 - startX;
+      const gap = Math.min(44, avail / this.swatchRow.zones.length);
+      const sw = Math.min(26, gap - 8);
+      this.swatchRow.zones.forEach((z, i) => {
+        const color = this.swatchRow.colors[i];
+        const x = startX + (i + 0.5) * gap;
+        z.setPosition(x, cy);
+        z.setSize(sw + 8, sw + 8);
+        if (z.input && z.input.hitArea) z.input.hitArea.setSize(sw + 8, sw + 8);
+        sg.fillStyle(color, 1);
+        sg.fillCircle(x, cy, sw / 2);
+        const active = this.fieldValue(b, f) === color;
+        sg.lineStyle(active ? 3 : 1.5, 0xffffff, active ? 1 : 0.45);
+        sg.strokeCircle(x, cy, sw / 2);
+      });
     }
+  }
+
+  stepField(field, dir) {
+    const b = this.selectedBlock();
+    if (!b || !field) return;
+    this.pushUndo();
+    const cur = this.fieldValue(b, field);
+    const dec = field.decimals ?? 0;
+    const mult = dec > 0 ? Math.pow(10, dec) : 1;
+    let v = cur + dir * field.step;
+    v = Math.max(field.min, Math.min(field.max, v));
+    v = Math.round(v * mult) / mult;
+    if (field.set) field.set(b, v);
+    else b[field.key] = v;
+    this.refresh();
+    haptic('tick');
+  }
+
+  setSwatch(i) {
+    const b = this.selectedBlock();
+    const f = this.swatchRow.field;
+    if (!b || !f) return;
+    const color = this.swatchRow.colors[i];
+    if (color === undefined) return;
+    this.pushUndo();
+    b[f.key] = color;
+    this.refresh();
+    haptic('tick');
   }
 
   // ---------- input ----------
@@ -549,7 +564,7 @@ export class MakerScene extends Phaser.Scene {
       if (this.mode === 'place') {
         this.mode = 'move';
         this.updatePalette();
-      } else if (this.selected) {
+      } else if (this.selected !== null) {
         this.selected = null;
         this.refresh();
       }
@@ -582,48 +597,40 @@ export class MakerScene extends Phaser.Scene {
   }
 
   hitTest(pt) {
-    for (let i = this.layout.bumpers.length - 1; i >= 0; i--) {
-      const b = this.layout.bumpers[i];
-      if (Math.hypot(pt.x - b.x, pt.y - b.y) <= b.r + 8) return { kind: 'bumper', index: i };
+    for (let i = this.layout.blocks.length - 1; i >= 0; i--) {
+      const b = this.layout.blocks[i];
+      if (BLOCK_TYPES[b.type].hit(b, pt.x, pt.y, 8)) return i;
     }
-    for (let i = this.layout.slings.length - 1; i >= 0; i--) {
-      if (isSlingHit(this.layout.slings[i], pt.x, pt.y, 2)) return { kind: 'sling', index: i };
-    }
-    return null;
+    return -1;
   }
 
   onPointerDown(pointer) {
     const pt = this.screenToWorld(pointer.x, pointer.y);
     if (!this.inTable(pt)) return;
 
-    // placing from the palette
     if (this.mode === 'place') {
       const p = this.clampToTable(Math.round(pt.x / GRID) * GRID, Math.round(pt.y / GRID) * GRID);
       this.pushUndo();
       this.addBlock(this.paletteKind, p);
       this.mode = 'move';
-      this.updatePalette();
       this.refresh();
       return;
     }
 
     // resize handle of the selected bumper
-    const sel = this.selected;
-    if (sel && sel.kind === 'bumper') {
-      const b = this.layout.bumpers[sel.index];
-      if (b) {
-        const hx = b.x + (b.r + 18) * Math.SQRT1_2;
-        const hy = b.y + (b.r + 18) * Math.SQRT1_2;
-        if (Math.hypot(pt.x - hx, pt.y - hy) < 28) {
-          this.drag = { kind: 'resize', index: sel.index, snapshot: JSON.stringify(this.layout), pushed: false };
-          return;
-        }
+    const sel = this.selectedBlock();
+    if (sel && sel.type === 'bumper') {
+      const hx = sel.x + (sel.r + 18) * Math.SQRT1_2;
+      const hy = sel.y + (sel.r + 18) * Math.SQRT1_2;
+      if (Math.hypot(pt.x - hx, pt.y - hy) < 28) {
+        this.drag = { kind: 'resize', snapshot: JSON.stringify(this.layout), pushed: false };
+        return;
       }
     }
 
     const hit = this.hitTest(pt);
-    if (!hit) {
-      if (this.selected) {
+    if (hit < 0) {
+      if (this.selected !== null) {
         this.selected = null;
         this.refresh();
       }
@@ -631,12 +638,11 @@ export class MakerScene extends Phaser.Scene {
     }
 
     this.selected = hit;
-    const item = hit.kind === 'bumper' ? this.layout.bumpers[hit.index] : this.layout.slings[hit.index];
+    const b = this.layout.blocks[hit];
     this.drag = {
       kind: 'move',
-      hit,
-      dx: item.x - pt.x,
-      dy: item.y - pt.y,
+      dx: b.x - pt.x,
+      dy: b.y - pt.y,
       snapshot: JSON.stringify(this.layout),
       pushed: false
     };
@@ -655,13 +661,10 @@ export class MakerScene extends Phaser.Scene {
   onPointerMove(pointer) {
     if (!this.drag) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
+    const b = this.selectedBlock();
+    if (!b) return;
 
     if (this.drag.kind === 'move') {
-      const item =
-        this.drag.hit.kind === 'bumper'
-          ? this.layout.bumpers[this.drag.hit.index]
-          : this.layout.slings[this.drag.hit.index];
-      if (!item) return;
       let nx = pt.x + this.drag.dx;
       let ny = pt.y + this.drag.dy;
       if (this.snapOn) {
@@ -669,23 +672,21 @@ export class MakerScene extends Phaser.Scene {
         ny = Math.round(ny / GRID) * GRID;
       }
       const p = this.clampToTable(nx, ny);
-      if (p.x !== item.x || p.y !== item.y) {
+      if (p.x !== b.x || p.y !== b.y) {
         this.pushDragUndo();
-        item.x = p.x;
-        item.y = p.y;
-        this.drawWorld();
+        b.x = p.x;
+        b.y = p.y;
+        this.rebuildBlocks();
         this.drawOverlay(this.time.now);
       }
     } else if (this.drag.kind === 'resize') {
-      const b = this.layout.bumpers[this.drag.index];
-      if (!b) return;
       const dist = Math.hypot(pt.x - b.x, pt.y - b.y) - 18;
       let r = Math.round(dist / 4) * 4;
       r = Math.max(24, Math.min(56, r));
       if (r !== b.r) {
         this.pushDragUndo();
         b.r = r;
-        this.drawWorld();
+        this.rebuildBlocks();
         this.drawOverlay(this.time.now);
         this.updatePanel();
       }
@@ -723,27 +724,9 @@ export class MakerScene extends Phaser.Scene {
   }
 
   addBlock(kind, p) {
-    if (kind === 'bumper') {
-      this.layout.bumpers.push({
-        x: p.x,
-        y: p.y,
-        r: 30,
-        points: 100,
-        color: BUMPER_COLORS[this.layout.bumpers.length % BUMPER_COLORS.length]
-      });
-      this.selected = { kind: 'bumper', index: this.layout.bumpers.length - 1 };
-    } else {
-      this.layout.slings.push({
-        x: p.x,
-        y: p.y,
-        rot: 0,
-        flip: p.x > 270,
-        scale: 1,
-        points: 50,
-        color: SLING_COLOR
-      });
-      this.selected = { kind: 'sling', index: this.layout.slings.length - 1 };
-    }
+    const count = this.layout.blocks.filter((b) => b.type === kind).length;
+    this.layout.blocks.push(makeBlock(kind, p.x, p.y, count));
+    this.selected = this.layout.blocks.length - 1;
     haptic('tick');
   }
 
@@ -754,96 +737,64 @@ export class MakerScene extends Phaser.Scene {
       this.mode = 'place';
       this.paletteKind = kind;
       this.selected = null;
-      this.panel.setVisible(false);
-      this.palette.setVisible(true);
       this.drawOverlay(0);
     }
     this.updatePalette();
+    this.updatePanel();
   }
 
   rotateSelected() {
-    const sel = this.selected;
-    if (!sel) {
-      this.toastMsg('Select a slingshot first');
+    const b = this.selectedBlock();
+    if (!b) {
+      this.toastMsg('Select a block first');
       return;
     }
-    if (sel.kind !== 'sling') {
-      this.toastMsg('Only slingshots rotate');
+    if (!BLOCK_TYPES[b.type].rotatable) {
+      this.toastMsg('This block does not rotate');
       return;
     }
     this.pushUndo();
-    const s = this.layout.slings[sel.index];
-    s.rot = (s.rot || 0) + Math.PI / 12;
+    b.rot = (b.rot || 0) + Math.PI / 12;
     this.refresh();
     haptic('tick');
   }
 
-  stepSelected(dir) {
-    const sel = this.selected;
-    if (!sel) return;
-    this.pushUndo();
-    if (sel.kind === 'bumper') {
-      const b = this.layout.bumpers[sel.index];
-      b.points = Math.max(10, Math.min(500, b.points + dir * 10));
-    } else {
-      const s = this.layout.slings[sel.index];
-      s.points = Math.max(10, Math.min(500, s.points + dir * 10));
-    }
-    this.refresh();
-  }
-
-  setSelectedColor(i) {
-    const sel = this.selected;
-    if (!sel || sel.kind !== 'bumper') return;
-    this.pushUndo();
-    this.layout.bumpers[sel.index].color = BUMPER_COLORS[i];
-    this.refresh();
-  }
-
   duplicateSelected() {
-    const sel = this.selected;
-    if (!sel) {
-      this.toastMsg('Select a piece first');
+    const b = this.selectedBlock();
+    if (!b) {
+      this.toastMsg('Select a block first');
       return;
     }
     this.pushUndo();
-    if (sel.kind === 'bumper') {
-      const src = this.layout.bumpers[sel.index];
-      const p = this.clampToTable(src.x + GRID * 2, src.y + GRID * 2);
-      this.layout.bumpers.push({ ...src, x: p.x, y: p.y });
-      this.selected = { kind: 'bumper', index: this.layout.bumpers.length - 1 };
-    } else {
-      const src = this.layout.slings[sel.index];
-      const p = this.clampToTable(src.x + GRID * 2, src.y + GRID * 2);
-      this.layout.slings.push({ ...src, x: p.x, y: p.y });
-      this.selected = { kind: 'sling', index: this.layout.slings.length - 1 };
-    }
+    const copy = JSON.parse(JSON.stringify(b));
+    const p = this.clampToTable(b.x + GRID * 2, b.y + GRID * 2);
+    copy.x = p.x;
+    copy.y = p.y;
+    this.layout.blocks.push(copy);
+    this.selected = this.layout.blocks.length - 1;
     this.refresh();
     haptic('tick');
   }
 
   deleteSelected() {
-    const sel = this.selected;
-    if (!sel) {
-      this.toastMsg('Select a piece first');
+    if (!this.selectedBlock()) {
+      this.toastMsg('Select a block first');
       return;
     }
     this.pushUndo();
-    if (sel.kind === 'bumper') this.layout.bumpers.splice(sel.index, 1);
-    else this.layout.slings.splice(sel.index, 1);
+    this.layout.blocks.splice(this.selected, 1);
     this.selected = null;
     this.refresh();
     haptic('tick');
   }
 
   clearTable() {
-    if (!this.layout.bumpers.length && !this.layout.slings.length) {
+    if (!this.layout.blocks.length) {
       this.toastMsg('Table is already empty');
       return;
     }
     this.pushUndo();
-    this.layout.bumpers = [];
-    this.layout.slings = [];
+    this.layout.blocks = [];
     this.selected = null;
     this.refresh();
     this.toastMsg('Table cleared — Undo brings it back');
@@ -966,6 +917,7 @@ export class MakerScene extends Phaser.Scene {
 
   update(time) {
     this.selectedTime = time;
-    if (this.selected) this.drawOverlay(time);
+    this.drawOverlay(time);
+    for (const v of this.blockViews) v.update(null, time);
   }
 }

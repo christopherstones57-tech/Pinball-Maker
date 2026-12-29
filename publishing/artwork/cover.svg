@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="1000" viewBox="0 0 1260 1000">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="80%">
+      <stop offset="0%" stop-color="#241a78"/>
+      <stop offset="52%" stop-color="#0b0d2e"/>
+      <stop offset="100%" stop-color="#05061a"/>
+    </radialGradient>
+    <radialGradient id="ball" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="14%" stop-color="#e8f4ff"/>
+      <stop offset="50%" stop-color="#9fb4d8"/>
+      <stop offset="82%" stop-color="#4a5a7e"/>
+      <stop offset="100%" stop-color="#1b2238"/>
+    </radialGradient>
+    <linearGradient id="flip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffd1ee"/>
+      <stop offset="45%" stop-color="#ff3fb4"/>
+      <stop offset="100%" stop-color="#160b34"/>
+    </linearGradient>
+    <linearGradient id="flip2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d6fbff"/>
+      <stop offset="45%" stop-color="#2ee6ff"/>
+      <stop offset="100%" stop-color="#160b34"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1260" height="1000" fill="url(#bg)"/>
+
+  <circle cx="330" cy="470" r="230" fill="#2ee6ff" opacity="0.10"/>
+  <circle cx="930" cy="470" r="230" fill="#ff3fb4" opacity="0.10"/>
+  <circle cx="630" cy="640" r="260" fill="#9a6bff" opacity="0.10"/>
+
+  <!-- dome -->
+  <path d="M 180 760 A 450 450 0 0 1 1080 760" fill="none" stroke="#2ee6ff" stroke-width="36" stroke-opacity="0.15" stroke-linecap="round"/>
+  <path d="M 180 760 A 450 450 0 0 1 1080 760" fill="none" stroke="#2ee6ff" stroke-width="16" stroke-opacity="0.5" stroke-linecap="round"/>
+  <path d="M 180 760 A 450 450 0 0 1 1080 760" fill="none" stroke="#8ff3ff" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- bumpers -->
+  <g>
+    <circle cx="320" cy="520" r="104" fill="#2ee6ff" opacity="0.16"/>
+    <circle cx="320" cy="520" r="88" fill="none" stroke="#2ee6ff" stroke-width="26" stroke-opacity="0.35"/>
+    <circle cx="320" cy="520" r="88" fill="none" stroke="#2ee6ff" stroke-width="15"/>
+    <circle cx="320" cy="520" r="88" fill="none" stroke="#ffffff" stroke-width="4" stroke-opacity="0.75"/>
+    <circle cx="320" cy="520" r="70" fill="#2ee6ff"/>
+    <circle cx="320" cy="520" r="28" fill="#0a1030"/>
+    <circle cx="320" cy="520" r="17" fill="#b8fbff"/>
+  </g>
+  <g>
+    <circle cx="940" cy="520" r="104" fill="#ff3fb4" opacity="0.16"/>
+    <circle cx="940" cy="520" r="88" fill="none" stroke="#ff3fb4" stroke-width="26" stroke-opacity="0.35"/>
+    <circle cx="940" cy="520" r="88" fill="none" stroke="#ff3fb4" stroke-width="15"/>
+    <circle cx="940" cy="520" r="88" fill="none" stroke="#ffffff" stroke-width="4" stroke-opacity="0.75"/>
+    <circle cx="940" cy="520" r="70" fill="#ff3fb4"/>
+    <circle cx="940" cy="520" r="28" fill="#0a1030"/>
+    <circle cx="940" cy="520" r="17" fill="#ffb3e6"/>
+  </g>
+  <g>
+    <circle cx="630" cy="400" r="92" fill="#ffb31f" opacity="0.16"/>
+    <circle cx="630" cy="400" r="78" fill="none" stroke="#ffb31f" stroke-width="24" stroke-opacity="0.35"/>
+    <circle cx="630" cy="400" r="78" fill="none" stroke="#ffb31f" stroke-width="14"/>
+    <circle cx="630" cy="400" r="78" fill="none" stroke="#ffffff" stroke-width="4" stroke-opacity="0.75"/>
+    <circle cx="630" cy="400" r="62" fill="#ffb31f"/>
+    <circle cx="630" cy="400" r="24" fill="#0a1030"/>
+    <circle cx="630" cy="400" r="15" fill="#fff3b0"/>
+  </g>
+
+  <!-- flippers -->
+  <g transform="translate(430 760) rotate(-24)">
+    <rect x="-160" y="-34" width="320" height="68" rx="34" fill="#2ee6ff" opacity="0.22"/>
+    <rect x="-150" y="-26" width="300" height="52" rx="26" fill="url(#flip2)" stroke="#a8f6ff" stroke-width="4"/>
+  </g>
+  <g transform="translate(830 760) rotate(24)">
+    <rect x="-160" y="-34" width="320" height="68" rx="34" fill="#ff3fb4" opacity="0.22"/>
+    <rect x="-150" y="-26" width="300" height="52" rx="26" fill="url(#flip)" stroke="#ff8fd0" stroke-width="4"/>
+  </g>
+
+  <!-- ball -->
+  <circle cx="630" cy="620" r="120" fill="#7fe8ff" opacity="0.14"/>
+  <circle cx="630" cy="620" r="96" fill="#7fe8ff" opacity="0.22"/>
+  <circle cx="630" cy="620" r="78" fill="url(#ball)"/>
+  <ellipse cx="606" cy="596" rx="22" ry="15" fill="#ffffff" opacity="0.92" transform="rotate(-30 606 596)"/>
+
+  <!-- title -->
+  <text x="630" y="150" text-anchor="middle" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-size="126" fill="#ff3fb4" opacity="0.35" letter-spacing="2">PINBALL</text>
+  <text x="630" y="144" text-anchor="middle" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-size="126" fill="#ffffff" letter-spacing="2">PINBALL</text>
+  <text x="630" y="268" text-anchor="middle" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-size="126" fill="#2ee6ff" opacity="0.35" letter-spacing="2">MAKER</text>
+  <text x="630" y="262" text-anchor="middle" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-size="126" fill="#2ee6ff" letter-spacing="2">MAKER</text>
+
+  <text x="630" y="322" text-anchor="middle" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-size="28" fill="#b8c2ff" letter-spacing="5">NEON HD PINBALL &amp; TABLE BUILDER</text>
+
+  <rect x="230" y="890" width="800" height="64" rx="32" fill="#0a0c28" fill-opacity="0.75" stroke="#ffb31f" stroke-width="3"/>
+  <text x="630" y="931" text-anchor="middle" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-size="27" fill="#ffffff">Play · Build tables · Custom backgrounds</text>
+</svg>

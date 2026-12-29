@@ -54,17 +54,17 @@ The installer and portable exe appear in `desktop/dist/`.
 
 ## 3. Artwork
 
-Ready PNGs are produced by the GitHub Actions workflow (it renders the
-`publishing/artwork/*.html` designs with headless Chrome and collects the
-real game screenshots) and appear as the **Pinball-Maker-GameJolt-Artwork**
-run artifact; the screenshots and HTML designs are already in `artwork/`:
+Ready PNGs are produced by the GitHub Actions workflow (it converts the
+`publishing/artwork/*.svg` designs with rsvg-convert and collects the real
+game screenshots) and are published on the `artwork` branch, so these URLs
+download directly:
 
-- `thumbnail-1280x720.png` — GameJolt 16:9 thumbnail / card cover (from `thumbnail.html`)
-- `banner-1600x600.png` — GameJolt header / cover banner (from `banner.html`)
-- `cover-1260x1000.png` — square-ish cover art (from `cover.html`)
-- `icon-1024.png` — app icon / store icon (same as `assets/icon.png`)
-- `screenshot-play-phone.jpg`, `screenshot-play-desktop.jpg`,
-  `screenshot-maker-phone.jpg`, `screenshot-maker-desktop.jpg`
+- Thumbnail (1280×720): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/thumbnail-1280x720.png`
+- Header banner (1600×600): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/banner-1600x600.png`
+- Cover (1260×1000): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/cover-1260x1000.png`
+- App icon (1024×1024): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/icon-1024.png`
+- Screenshots: `screenshot-play-phone.jpg`, `screenshot-play-desktop.jpg`,
+  `screenshot-maker-phone.jpg`, `screenshot-maker-desktop.jpg` on the same branch.
 
 Upload the thumbnail as the game **Thumbnail**, the banner as the game
 **Header**, and the screenshots in the **Media** gallery.

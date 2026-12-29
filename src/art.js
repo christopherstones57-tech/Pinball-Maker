@@ -353,8 +353,10 @@ export function makeBumperTexture(scene, b) {
   return key;
 }
 
-export function makeBumperTextures(scene, layout) {
-  for (const b of layout.bumpers) makeBumperTexture(scene, b);
+export function makeBumperTextures(scene, blocks) {
+  for (const b of blocks) {
+    if (b.type === 'bumper') makeBumperTexture(scene, b);
+  }
 }
 
 export function makeBallTexture(scene) {

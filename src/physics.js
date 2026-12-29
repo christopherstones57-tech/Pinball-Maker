@@ -1,8 +1,23 @@
 // Ball physics: fixed sub-steps with segment collisions, round bumpers,
-// angle-driven flippers and the plunger lane.
+// angle-driven flippers, the plunger lane, and the trigger blocks (drop
+// targets, spinners, rollover lanes and decorative lights).
+//
+// Every block gets a runtime state in this.rt[i]: a hit flash plus whatever
+// the type needs (spinner angle, target up/down, rollover lit). The view
+// layer reads those states to draw the blocks.
 
 import { TABLE } from './table.js';
-import { layoutSegments } from './tableData.js';
+import {
+  blockSegments,
+  targetOffsets,
+  localToWorld,
+  SPINNER_RADIUS,
+  ROLLOVER_A,
+  ROLLOVER_B,
+  TARGET_HALF_H,
+  TARGET_HALF_W
+} from './blocks.js';
+import { WALL_SEGMENTS } from './table.js';
 
 const GRAVITY = TABLE.gravity;
 const BALL_R = TABLE.ballR;
@@ -29,11 +44,44 @@ function closestPointOnSegment(px, py, x1, y1, x2, y2) {
 export class PinballSim {
   constructor(layout) {
     this.layout = layout;
-    this.segments = layoutSegments(layout);
+    this.blocks = layout.blocks || [];
+    this.time = 0;
+
     this.onBumperHit = null;
     this.onSlingHit = null;
     this.onFlipperHit = null;
     this.onDrain = null;
+    this.onTargetHit = null;
+    this.onSpinnerScore = null;
+    this.onRolloverHit = null;
+
+    // Solid segments: fixed walls plus slingshots, wall blocks and guides.
+    this.segments = WALL_SEGMENTS.map((s) => ({ ...s }));
+    this.blocks.forEach((b, i) => {
+      for (const seg of blockSegments(b)) this.segments.push({ ...seg, block: i });
+    });
+
+    // Per-block runtime state.
+    this.rt = this.blocks.map((b) => {
+      const rt = { flash: 0 };
+      if (b.type === 'spinner') {
+        rt.angle = 0;
+        rt.vel = 0;
+      } else if (b.type === 'rollover') {
+        rt.lit = false;
+        rt.litUntil = 0;
+        rt.inside = false;
+      } else if (b.type === 'targets') {
+        rt.targets = targetOffsets(b).map((off) => {
+          const [p, q] = localToWorld(b, [
+            { x: off - TARGET_HALF_W, y: 0 },
+            { x: off + TARGET_HALF_W, y: 0 }
+          ]);
+          return { x1: p.x, y1: p.y, x2: q.x, y2: q.y, up: true, downUntil: 0, flash: 0 };
+        });
+      }
+      return rt;
+    });
 
     this.ball = {
       x: TABLE.lane.spawnX,
@@ -53,8 +101,6 @@ export class PinballSim {
       R: { ...TABLE.flippers.R, angle: TABLE.flippers.R.rest, active: false, angVel: 0 }
     };
 
-    this.flash = layout.bumpers.map(() => 0);
-    this.slingFlash = layout.slings.map(() => 0);
     this.paused = false;
   }
 
@@ -72,8 +118,25 @@ export class PinballSim {
     this.plungerReleased = false;
     this.flippers.L.active = false;
     this.flippers.R.active = false;
-    this.flash.fill(0);
-    this.slingFlash.fill(0);
+    for (const rt of this.rt) {
+      rt.flash = 0;
+      if (rt.targets) {
+        for (const t of rt.targets) {
+          t.up = true;
+          t.flash = 0;
+          t.downUntil = 0;
+        }
+      }
+      if (rt.angle !== undefined) {
+        rt.angle = 0;
+        rt.vel = 0;
+      }
+      if (rt.litUntil !== undefined) {
+        rt.lit = false;
+        rt.litUntil = 0;
+        rt.inside = false;
+      }
+    }
     this.paused = false;
   }
 
@@ -94,6 +157,7 @@ export class PinballSim {
 
   update(dt) {
     if (this.paused) return;
+    this.time += dt;
 
     let remaining = Math.min(dt, 0.05);
     while (remaining > 0) {
@@ -102,12 +166,34 @@ export class PinballSim {
       remaining -= step;
     }
 
-    for (let i = 0; i < this.flash.length; i++) {
-      if (this.flash[i] > 0) this.flash[i] = Math.max(0, this.flash[i] - dt * 3.2);
-    }
-    for (let i = 0; i < this.slingFlash.length; i++) {
-      if (this.slingFlash[i] > 0) this.slingFlash[i] = Math.max(0, this.slingFlash[i] - dt * 4.5);
-    }
+    // hit flashes and per-block animation state
+    this.blocks.forEach((b, i) => {
+      const rt = this.rt[i];
+      if (rt.flash > 0) rt.flash = Math.max(0, rt.flash - dt * 3.4);
+
+      if (b.type === 'targets') {
+        for (const t of rt.targets) {
+          if (t.flash > 0) t.flash = Math.max(0, t.flash - dt * 4);
+          if (!t.up && this.time >= t.downUntil) {
+            t.up = true;
+            t.flash = 0.7;
+            rt.flash = Math.max(rt.flash, 0.6);
+          }
+        }
+      } else if (b.type === 'spinner') {
+        rt.vel *= Math.exp(-dt * 1.3);
+        if (rt.vel < 0.05) rt.vel = 0;
+        const prev = rt.angle;
+        rt.angle += rt.vel * dt;
+        const turns = Math.floor(rt.angle / Math.PI) - Math.floor(prev / Math.PI);
+        if (turns > 0 && rt.vel > 1.5) {
+          rt.flash = 1;
+          if (this.onSpinnerScore) this.onSpinnerScore(i, (b.points ?? 50) * Math.min(turns, 4));
+        }
+      } else if (b.type === 'rollover') {
+        rt.lit = this.time < rt.litUntil;
+      }
+    });
   }
 
   step(dt) {
@@ -150,8 +236,10 @@ export class PinballSim {
     b.y += b.vy * dt;
 
     this.collideWalls(b);
+    this.collideTargets(b);
     this.collideBumpers(b);
     this.collideFlippers(b);
+    this.triggers(b);
     if (b.inLane) this.constrainLane(b);
     this.checkDrain(b);
   }
@@ -198,11 +286,12 @@ export class PinballSim {
       b.y += seg.ny * (BALL_R - d);
       const vn = b.vx * seg.nx + b.vy * seg.ny;
       if (vn < 0) {
-        const impulse = 780 - vn * 1.1;
+        const impulse = (seg.kickPower ?? 780) - vn * 1.1;
         b.vx += seg.nx * impulse;
         b.vy += seg.ny * impulse;
-        if (this.slingFlash[seg.sling] <= 0.02 && this.onSlingHit) this.onSlingHit(seg.sling);
-        this.slingFlash[seg.sling] = 1;
+        const rt = this.rt[seg.block];
+        if (rt && rt.flash <= 0.02 && this.onSlingHit) this.onSlingHit(seg.block);
+        if (rt) rt.flash = 1;
       }
       return;
     }
@@ -220,6 +309,10 @@ export class PinballSim {
       const j = -(1 + (seg.e ?? 0.42)) * vn;
       b.vx += nx * j;
       b.vy += ny * j;
+      if (seg.block !== undefined && vn < -70) {
+        const rt = this.rt[seg.block];
+        if (rt) rt.flash = Math.max(rt.flash, Math.min(1, -vn / 700));
+      }
     }
   }
 
@@ -242,7 +335,8 @@ export class PinballSim {
   }
 
   collideBumpers(b) {
-    this.layout.bumpers.forEach((bumper, i) => {
+    this.blocks.forEach((bumper, i) => {
+      if (bumper.type !== 'bumper') return;
       const minD = BALL_R + bumper.r;
       const dx = b.x - bumper.x;
       const dy = b.y - bumper.y;
@@ -255,16 +349,93 @@ export class PinballSim {
       b.y = bumper.y + ny * minD;
 
       const vn = b.vx * nx + b.vy * ny;
+      const rt = this.rt[i];
+      const bounce = bumper.bounce ?? 0.55;
       if (vn < -30) {
-        const j = -(1 + 0.55) * vn + 620;
+        const j = -(1 + bounce) * vn + bounce * 1120;
         b.vx += nx * j;
         b.vy += ny * j;
-        if (this.flash[i] <= 0.05) {
-          this.flash[i] = 1;
+        if (rt.flash <= 0.05) {
+          rt.flash = 1;
           if (this.onBumperHit) this.onBumperHit(i);
         }
-      } else if (this.flash[i] < 0.3) {
-        this.flash[i] = 0.3;
+      } else if (rt.flash < 0.3) {
+        rt.flash = 0.3;
+      }
+    });
+  }
+
+  // Drop targets are solid while they stand up; a solid-enough hit knocks the
+  // target down and it stays down until its reset delay elapses.
+  collideTargets(b) {
+    this.blocks.forEach((blk, i) => {
+      if (blk.type !== 'targets') return;
+      const rt = this.rt[i];
+      for (const t of rt.targets) {
+        if (!t.up) continue;
+        const cp = closestPointOnSegment(b.x, b.y, t.x1, t.y1, t.x2, t.y2);
+        const dx = b.x - cp.x;
+        const dy = b.y - cp.y;
+        const d = Math.hypot(dx, dy);
+        const minD = BALL_R + TARGET_HALF_H;
+        if (d >= minD || d < 1e-6) continue;
+
+        const nx = dx / d;
+        const ny = dy / d;
+        b.x = cp.x + nx * minD;
+        b.y = cp.y + ny * minD;
+
+        const vn = b.vx * nx + b.vy * ny;
+        if (vn >= 0) continue;
+        const j = -(1 + 0.35) * vn;
+        b.vx += nx * j;
+        b.vy += ny * j;
+
+        if (vn < -45) {
+          t.up = false;
+          t.downUntil = this.time + (blk.resetDelay ?? 2);
+          t.flash = 1;
+          rt.flash = 1;
+          if (this.onTargetHit) this.onTargetHit(i);
+        } else {
+          t.flash = Math.max(t.flash, 0.35);
+        }
+      }
+    });
+  }
+
+  // Non-solid blocks: spinners spin as the ball passes, rollovers light and
+  // score once per pass, decorative lights flare as the ball rolls over them.
+  triggers(b) {
+    this.blocks.forEach((blk, i) => {
+      const rt = this.rt[i];
+      const dx = b.x - blk.x;
+      const dy = b.y - blk.y;
+
+      if (blk.type === 'spinner') {
+        if (dx * dx + dy * dy > SPINNER_RADIUS * SPINNER_RADIUS) return;
+        const speed = Math.hypot(b.vx, b.vy);
+        if (speed > 60) {
+          const goal = Math.min(38, speed * 0.024) * (blk.spinSpeed ?? 1);
+          if (goal > rt.vel) rt.vel = goal;
+          rt.flash = Math.max(rt.flash, 0.35);
+        }
+      } else if (blk.type === 'rollover') {
+        const c = Math.cos(blk.rot || 0);
+        const s = Math.sin(blk.rot || 0);
+        const lx = dx * c + dy * s;
+        const ly = -dx * s + dy * c;
+        const inside = (lx * lx) / (ROLLOVER_A * ROLLOVER_A) + (ly * ly) / (ROLLOVER_B * ROLLOVER_B) <= 1;
+        if (inside && !rt.inside) {
+          rt.litUntil = this.time + 2.5;
+          rt.lit = true;
+          rt.flash = 1;
+          if (this.onRolloverHit) this.onRolloverHit(i);
+        }
+        rt.inside = inside;
+      } else if (blk.type === 'light') {
+        const r = (blk.size ?? 10) + BALL_R;
+        if (dx * dx + dy * dy < r * r) rt.flash = Math.max(rt.flash, 0.8);
       }
     });
   }
