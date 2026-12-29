@@ -1,16 +1,32 @@
-// The editable table layout: the blocks the player places in the Table Maker.
-// Handles the default table, persistence in localStorage and the session
-// draft. Block shapes and settings live in blocks.js.
+// The editable table layouts: the blocks the player places in the Table Maker.
+// Up to five tables are kept in localStorage, each with a name, a thumbnail
+// preview, its block layout, its custom blocks and any other table settings.
+// Each table's background photo lives under its own key so the table list
+// stays small. Block shapes and settings live in blocks.js.
 
-import { migrateLayout } from './blocks.js';
+import {
+  migrateLayout,
+  BLOCK_TYPES,
+  slingPoints,
+  guidePoints,
+  rampPaths,
+  railsPath,
+  localToWorld,
+  SPINNER_RADIUS
+} from './blocks.js';
 
 export const GRID = 24;
-const STORAGE_KEY = 'pinballMaker.activeTable.v1';
-const BG_KEY = 'pinballMaker.activeBg.v1';
+export const MAX_TABLES = 5;
+
+const STORE_KEY = 'pinballMaker.tables.v1';
+const LEGACY_KEY = 'pinballMaker.activeTable.v1';
+const LEGACY_BG_KEY = 'pinballMaker.activeBg.v1';
+const bgKey = (id) => `pinballMaker.bg.${id}`;
 
 export function defaultLayout() {
   return {
     bg: null,
+    customBlocks: [],
     blocks: [
       { type: 'bumper', x: 150, y: 400, r: 30, bounce: 0.55, points: 100, color: 0x2ee6ff },
       { type: 'bumper', x: 344, y: 400, r: 30, bounce: 0.55, points: 100, color: 0xff3fb4 },
@@ -25,43 +41,404 @@ export function cloneLayout(layout) {
   return JSON.parse(JSON.stringify(layout));
 }
 
-export function loadActiveLayout() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaultLayout();
-    const migrated = migrateLayout(JSON.parse(raw));
-    if (migrated) {
-      if (!migrated.bg) migrated.bg = window.localStorage.getItem(BG_KEY) || null;
-      return migrated;
-    }
-  } catch (e) {
-    // storage unavailable or corrupt: fall back to the built-in layout
-  }
-  return defaultLayout();
+function uid() {
+  return 't' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36);
 }
 
-// The photo is stored under its own key (it can be a few hundred KB), while
-// the layout JSON stays small. Returns { ok, bgSaved }.
-export function saveActiveLayout(layout) {
-  let ok = false;
-  let bgSaved = true;
-  try {
-    const { bg, ...rest } = layout;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
-    ok = true;
-    if (bg) {
-      try {
-        window.localStorage.setItem(BG_KEY, bg);
-      } catch (e) {
-        bgSaved = false;
-      }
-    } else {
-      window.localStorage.removeItem(BG_KEY);
-    }
-  } catch (e) {
-    ok = false;
+function cleanName(name, fallback = 'MY TABLE') {
+  const s = String(name || '').trim().slice(0, 24);
+  return s || fallback;
+}
+
+// --- thumbnail preview -----------------------------------------------------
+// A small JPEG of the table's block layout, stored with the table so the
+// Tables screen can show every slot at a glance.
+
+const hex = (n) => '#' + (n >>> 0).toString(16).padStart(6, '0').slice(-6);
+
+function strokePath(ctx, pts, k) {
+  if (!pts.length) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x * k, pts[0].y * k);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x * k, pts[i].y * k);
+  ctx.stroke();
+}
+
+function drawThumbBlock(ctx, b, k) {
+  const visible = b.type === 'custom' ? b.shape : b.type;
+  const color = b.color ?? (BLOCK_TYPES[b.type] && BLOCK_TYPES[b.type].tint) ?? 0xffffff;
+  ctx.save();
+  ctx.strokeStyle = hex(color);
+  ctx.fillStyle = hex(color);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (visible === 'bumper' || visible === 'spinner' || visible === 'light') {
+    let r = 24;
+    if (b.type === 'custom') r = b.size ?? 24;
+    else if (b.type === 'bumper') r = b.r ?? 30;
+    else if (b.type === 'light') r = b.size ?? 10;
+    else r = SPINNER_RADIUS;
+    const rr = Math.max(1.5, r * k);
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(b.x * k, b.y * k, rr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath();
+    ctx.arc(b.x * k, b.y * k, Math.max(0.8, rr * 0.45), 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (visible === 'sling') {
+    const pts = slingPoints(b);
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x * k, pts[0].y * k);
+    ctx.lineTo(pts[1].x * k, pts[1].y * k);
+    ctx.lineTo(pts[2].x * k, pts[2].y * k);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  } else if (visible === 'targets' || visible === 'target') {
+    const half = visible === 'targets' ? (Math.max(1, Math.round(b.count ?? 3)) * 26) / 2 : (b.size ?? 40) / 2;
+    ctx.save();
+    ctx.translate(b.x * k, b.y * k);
+    ctx.rotate(b.rot || 0);
+    ctx.fillRect(-half * k, -3, half * 2 * k, 6);
+    ctx.restore();
+  } else if (visible === 'wall') {
+    const half = (b.type === 'custom' ? b.size ?? 40 : b.len ?? 120) / 2;
+    const pts = localToWorld(b, [
+      { x: -half, y: 0 },
+      { x: half, y: 0 }
+    ]);
+    ctx.lineWidth = 2.4;
+    strokePath(ctx, pts, k);
+  } else if (visible === 'guide') {
+    ctx.lineWidth = 1.6;
+    strokePath(ctx, localToWorld(b, guidePoints(b)), k);
+  } else if (visible === 'ramp') {
+    const { left, right } = rampPaths(b);
+    ctx.lineWidth = 1.4;
+    strokePath(ctx, localToWorld(b, left), k);
+    strokePath(ctx, localToWorld(b, right), k);
+  } else if (visible === 'rails') {
+    ctx.lineWidth = 1.6;
+    strokePath(ctx, localToWorld(b, railsPath(b)), k);
+  } else if (visible === 'rollover') {
+    ctx.save();
+    ctx.translate(b.x * k, b.y * k);
+    ctx.rotate(b.rot || 0);
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 26 * k, 14 * k, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
+  ctx.restore();
+}
+
+export function buildThumbnail(layout) {
+  try {
+    const W = 144;
+    const H = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const k = W / 540;
+
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#0a0d2e');
+    bg.addColorStop(0.5, '#140c3a');
+    bg.addColorStop(1, '#07061c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // dome arc and playfield frame
+    ctx.strokeStyle = 'rgba(46,230,255,0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(270 * k, 270 * k, 246 * k, Math.PI, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(120,140,255,0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(24 * k, 270 * k);
+    ctx.lineTo(24 * k, 560 * k);
+    ctx.lineTo(114 * k, 872 * k);
+    ctx.moveTo(516 * k, 270 * k);
+    ctx.lineTo(516 * k, 902 * k);
+    ctx.stroke();
+
+    // flippers
+    ctx.strokeStyle = 'rgba(143,162,255,0.55)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(130 * k, 858 * k);
+    ctx.lineTo(220 * k, 898 * k);
+    ctx.moveTo(364 * k, 858 * k);
+    ctx.lineTo(274 * k, 898 * k);
+    ctx.stroke();
+
+    for (const b of (layout && layout.blocks) || []) drawThumbBlock(ctx, b, k);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
+
+    return canvas.toDataURL('image/jpeg', 0.72);
+  } catch (e) {
+    return null;
+  }
+}
+
+// --- storage ---------------------------------------------------------------
+
+let cache = null;
+
+function readTable(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
+  const rawLayout = raw.layout && typeof raw.layout === 'object' ? raw.layout : null;
+  const migrated = migrateLayout(rawLayout) || defaultLayout();
+  const layout = { ...(rawLayout || {}), ...migrated };
+  if (!Array.isArray(layout.customBlocks)) layout.customBlocks = [];
+  layout.bg = null;
+  try {
+    layout.bg = window.localStorage.getItem(bgKey(raw.id)) || null;
+  } catch (e) {
+    layout.bg = null;
+  }
+  return {
+    id: raw.id,
+    name: cleanName(raw.name),
+    thumb: typeof raw.thumb === 'string' ? raw.thumb : null,
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+    layout
+  };
+}
+
+function readStore() {
+  try {
+    const raw = window.localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.tables)) return null;
+    const tables = data.tables.map(readTable).filter(Boolean).slice(0, MAX_TABLES);
+    if (!tables.length) return null;
+    const activeId = tables.some((t) => t.id === data.activeId) ? data.activeId : tables[0].id;
+    return { activeId, tables };
+  } catch (e) {
+    return null;
+  }
+}
+
+function migrateLegacy() {
+  let layout = null;
+  let bg = null;
+  try {
+    const raw = window.localStorage.getItem(LEGACY_KEY);
+    if (raw) layout = migrateLayout(JSON.parse(raw));
+    bg = window.localStorage.getItem(LEGACY_BG_KEY);
+  } catch (e) {
+    layout = null;
+  }
+  const l = layout || defaultLayout();
+  if (!Array.isArray(l.customBlocks)) l.customBlocks = [];
+  if (!l.bg) l.bg = bg || null;
+  const id = uid();
+  const table = { id, name: 'MY TABLE', thumb: buildThumbnail(l), updatedAt: Date.now(), layout: l };
+  const store = { activeId: id, tables: [table] };
+  persist(store);
+  try {
+    window.localStorage.removeItem(LEGACY_KEY);
+    window.localStorage.removeItem(LEGACY_BG_KEY);
+  } catch (e) {
+    // legacy keys left behind harmlessly
+  }
+  return store;
+}
+
+function loadStore() {
+  if (cache) return cache;
+  cache = readStore() || migrateLegacy();
+  return cache;
+}
+
+// Writes the table list, then each table's photo under its own key. Returns
+// { ok, bgSaved } so callers can tell a full storage apart from a big photo.
+function persist(store) {
+  const slim = {
+    activeId: store.activeId,
+    tables: store.tables.map((t) => {
+      const { bg, ...rest } = t.layout;
+      return { id: t.id, name: t.name, thumb: t.thumb || null, updatedAt: t.updatedAt || 0, layout: rest };
+    })
+  };
+  let ok = false;
+  try {
+    window.localStorage.setItem(STORE_KEY, JSON.stringify(slim));
+    ok = true;
+  } catch (e) {
+    return { ok: false, bgSaved: false };
+  }
+  let bgSaved = true;
+  for (const t of store.tables) {
+    try {
+      if (t.layout.bg) window.localStorage.setItem(bgKey(t.id), t.layout.bg);
+      else window.localStorage.removeItem(bgKey(t.id));
+    } catch (e) {
+      bgSaved = false;
+    }
+  }
+  cache = store;
   return { ok, bgSaved };
+}
+
+// --- public api ------------------------------------------------------------
+
+export function listTables() {
+  const store = loadStore();
+  return store.tables.map((t) => {
+    if (!t.thumb) t.thumb = buildThumbnail(t.layout);
+    return {
+      id: t.id,
+      name: t.name,
+      thumb: t.thumb,
+      updatedAt: t.updatedAt,
+      active: t.id === store.activeId,
+      blockCount: t.layout.blocks.length,
+      customCount: t.layout.customBlocks.length
+    };
+  });
+}
+
+export function getActiveTableId() {
+  return loadStore().activeId;
+}
+
+export function getActiveTableName() {
+  const store = loadStore();
+  const t = store.tables.find((x) => x.id === store.activeId) || store.tables[0];
+  return t.name;
+}
+
+export function getTable(id) {
+  const store = loadStore();
+  const t = store.tables.find((x) => x.id === id);
+  if (!t) return null;
+  return { id: t.id, name: t.name, thumb: t.thumb, updatedAt: t.updatedAt, layout: cloneLayout(t.layout) };
+}
+
+export function loadActiveLayout() {
+  const store = loadStore();
+  const t = store.tables.find((x) => x.id === store.activeId) || store.tables[0];
+  return cloneLayout(t.layout);
+}
+
+export function saveActiveLayout(layout) {
+  return updateTableLayout(loadStore().activeId, layout);
+}
+
+export function updateTableLayout(id, layout) {
+  const store = loadStore();
+  const t = store.tables.find((x) => x.id === id);
+  if (!t) return { ok: false, bgSaved: false };
+  const next = cloneLayout(layout);
+  if (!Array.isArray(next.customBlocks)) next.customBlocks = [];
+  t.layout = next;
+  t.thumb = buildThumbnail(next);
+  t.updatedAt = Date.now();
+  return persist(store);
+}
+
+export function setActiveTable(id) {
+  const store = loadStore();
+  if (!store.tables.some((t) => t.id === id)) return false;
+  store.activeId = id;
+  persist(store);
+  return true;
+}
+
+export function createTable(name, layout) {
+  const store = loadStore();
+  if (store.tables.length >= MAX_TABLES) return { ok: false, full: true };
+  const l = layout ? cloneLayout(layout) : defaultLayout();
+  if (!Array.isArray(l.customBlocks)) l.customBlocks = [];
+  const t = {
+    id: uid(),
+    name: cleanName(name, `TABLE ${store.tables.length + 1}`),
+    thumb: buildThumbnail(l),
+    updatedAt: Date.now(),
+    layout: l
+  };
+  store.tables.push(t);
+  const res = persist(store);
+  if (!res.ok) {
+    store.tables.pop();
+    return { ok: false, full: false };
+  }
+  return { ok: true, full: false, id: t.id, name: t.name, bgSaved: res.bgSaved };
+}
+
+export function renameTable(id, name) {
+  const store = loadStore();
+  const t = store.tables.find((x) => x.id === id);
+  if (!t) return { ok: false };
+  const next = cleanName(name, t.name);
+  if (next === t.name) return { ok: true };
+  t.name = next;
+  t.updatedAt = Date.now();
+  const res = persist(store);
+  return { ok: res.ok, name: next };
+}
+
+export function duplicateTable(id) {
+  const store = loadStore();
+  if (store.tables.length >= MAX_TABLES) return { ok: false, full: true };
+  const src = store.tables.find((x) => x.id === id);
+  if (!src) return { ok: false };
+  const copyLayout = cloneLayout(src.layout);
+  const t = {
+    id: uid(),
+    name: cleanName(`${src.name} COPY`, src.name),
+    thumb: buildThumbnail(copyLayout),
+    updatedAt: Date.now(),
+    layout: copyLayout
+  };
+  store.tables.push(t);
+  const res = persist(store);
+  if (!res.ok) {
+    store.tables.pop();
+    return { ok: false, full: false };
+  }
+  return { ok: true, full: false, id: t.id, name: t.name };
+}
+
+export function deleteTable(id) {
+  const store = loadStore();
+  const idx = store.tables.findIndex((x) => x.id === id);
+  if (idx < 0) return { ok: false };
+  if (store.tables.length <= 1) return { ok: false, last: true };
+  const prevActive = store.activeId;
+  const [removed] = store.tables.splice(idx, 1);
+  if (store.activeId === id) store.activeId = store.tables[0].id;
+  const res = persist(store);
+  if (!res.ok) {
+    store.tables.splice(idx, 0, removed);
+    store.activeId = prevActive;
+    return { ok: false };
+  }
+  try {
+    window.localStorage.removeItem(bgKey(removed.id));
+  } catch (e) {
+    // ignore
+  }
+  return { ok: true, activeId: store.activeId };
 }
 
 // A session draft: what the Table Maker is editing, kept in memory so a live
@@ -74,4 +451,8 @@ export function setDraft(layout) {
 
 export function getDraft() {
   return sessionDraft ? cloneLayout(sessionDraft) : null;
+}
+
+export function clearDraft() {
+  sessionDraft = null;
 }

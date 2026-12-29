@@ -39,6 +39,79 @@ export function makeGlowTextures(scene) {
 // Circle button: design 120 x 120 units (texture 240 x 240), ring radius 46.
 // At image scale 1 the visible ring radius is 92 px, so scale = R / 92.
 export const CIRCLE_BTN_RING_PX = 92;
+export const JOY_STICK_RING = 88 / 240;
+
+// Virtual joystick: a neon base ring with a glowing knob puck on top.
+export function makeJoystickTextures(scene) {
+  addCanvas(scene, 'ui-joystick-base', 240, 240, (ctx) => {
+    ctx.scale(2, 2);
+    const cx = 60;
+    const cy = 60;
+    const R = 44;
+
+    const dish = ctx.createRadialGradient(cx, cy, 6, cx, cy, R);
+    dish.addColorStop(0, '#171c48');
+    dish.addColorStop(0.75, '#0e1238');
+    dish.addColorStop(1, '#070a20');
+    ctx.fillStyle = dish;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.shadowColor = '#2ee6ff';
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = '#2ee6ff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 6, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // direction ticks: left, right, up
+    ctx.strokeStyle = 'rgba(143,162,255,0.85)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1]]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * (R - 16), cy + dy * (R - 16));
+      ctx.lineTo(cx + dx * (R - 8), cy + dy * (R - 8));
+      ctx.stroke();
+    }
+  });
+
+  addCanvas(scene, 'ui-joystick-knob', 240, 240, (ctx) => {
+    ctx.scale(2, 2);
+    const cx = 60;
+    const cy = 60;
+    const R = 24;
+
+    ctx.save();
+    ctx.shadowColor = '#9a6bff';
+    ctx.shadowBlur = 10;
+    const puck = ctx.createRadialGradient(cx - 6, cy - 8, 2, cx, cy, R);
+    puck.addColorStop(0, '#e9e2ff');
+    puck.addColorStop(0.45, '#9a6bff');
+    puck.addColorStop(1, '#241a5c');
+    ctx.fillStyle = puck;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 1, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+}
 
 export function makeCircleButton(scene, key, color, hot) {
   addCanvas(scene, key, 240, 240, (ctx) => {
@@ -164,6 +237,7 @@ export function makeChip(scene, key, rim1, rim2) {
 
 export function makeUiTextures(scene) {
   makeGlowTextures(scene);
+  makeJoystickTextures(scene);
   makeCircleButton(scene, 'ui-btn-left', '#2ee6ff', '#d6fbff');
   makeCircleButton(scene, 'ui-btn-right', '#ff3fb4', '#ffd1ee');
   makePillButton(scene, 'ui-btn-launch', 120, 60, '#ffb31f', '#ff7a1f');

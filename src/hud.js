@@ -47,6 +47,14 @@ export class Hud {
     this.makerBtn.on('pointerdown', () => {
       if (this.onMaker) this.onMaker();
     });
+
+    // Rotate the table between vertical and horizontal play.
+    this.rotBtn = scene.add.image(0, 0, 'ui-chip').setInteractive({ useHandCursor: true });
+    this.rotIcon = scene.add.image(0, 0, 'icon-rotate-cw').setTint(0xffffff);
+    this.root.add([this.rotBtn, this.rotIcon]);
+    this.rotBtn.on('pointerdown', () => {
+      if (this.onRotate) this.onRotate();
+    });
   }
 
   layout(lay) {
@@ -80,6 +88,10 @@ export class Hud {
     const mx = pad + 150;
     this.makerBtn.setPosition(mx, h.y + h.h / 2).setDisplaySize(size, size);
     this.makerIcon.setPosition(mx, h.y + h.h / 2).setDisplaySize(size * 0.56, size * 0.56);
+
+    const rx = mx + size + 8;
+    this.rotBtn.setPosition(rx, h.y + h.h / 2).setDisplaySize(size, size);
+    this.rotIcon.setPosition(rx, h.y + h.h / 2).setDisplaySize(size * 0.56, size * 0.56);
   }
 
   setScore(n) {

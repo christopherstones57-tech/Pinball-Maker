@@ -16,6 +16,60 @@ export const SPINNER_RADIUS = 22;
 export const ROLLOVER_A = 26;
 export const ROLLOVER_B = 14;
 
+// Custom blocks: the player designs their own block on top of one of these
+// shapes, then places it from the Table Maker palette like a built-in.
+export const CUSTOM_COLORS = [...BUMPER_COLORS, 0xff7a1f, 0xff5a7a, 0x7fe8ff];
+export const CUSTOM_SOUNDS = [
+  { id: 'ping', label: 'PING' },
+  { id: 'buzz', label: 'BUZZ' },
+  { id: 'zap', label: 'ZAP' },
+  { id: 'chime', label: 'CHIME' },
+  { id: 'thud', label: 'THUD' }
+];
+export const CUSTOM_SHAPES = {
+  bumper: {
+    label: 'BUMPER',
+    icon: 'circle-dot',
+    rotatable: false,
+    defaultSize: 30,
+    sizeLabel: 'RADIUS',
+    size: { min: 24, max: 56, step: 4 }
+  },
+  target: {
+    label: 'TARGET',
+    icon: 'rows-3',
+    rotatable: true,
+    defaultSize: 40,
+    sizeLabel: 'WIDTH',
+    size: { min: 20, max: 70, step: 5 }
+  },
+  wall: {
+    label: 'WALL',
+    icon: 'fence',
+    rotatable: true,
+    defaultSize: 120,
+    sizeLabel: 'LENGTH',
+    size: { min: 60, max: 240, step: 10 }
+  },
+  spinner: {
+    label: 'SPINNER',
+    icon: 'fan',
+    rotatable: true,
+    defaultSize: 24,
+    sizeLabel: 'RADIUS',
+    size: { min: 16, max: 36, step: 2 }
+  },
+  light: {
+    label: 'LIGHT',
+    icon: 'lightbulb',
+    rotatable: false,
+    defaultSize: 12,
+    sizeLabel: 'SIZE',
+    size: { min: 8, max: 24, step: 2 }
+  }
+};
+export const CUSTOM_SHAPE_KINDS = Object.keys(CUSTOM_SHAPES);
+
 const DEG = Math.PI / 180;
 
 // A slingshot's local shape, centred on its centroid: A–B–C with A–C the
@@ -84,6 +138,48 @@ export function localToWorld(b, pts) {
   const c = Math.cos(b.rot || 0);
   const s = Math.sin(b.rot || 0);
   return pts.map((p) => ({ x: b.x + p.x * c - p.y * s, y: b.y + p.x * s + p.y * c }));
+}
+
+// The ramp builder: a curved lane with two parallel rails, width apart.
+export function rampPaths(b) {
+  const pts = guidePoints(b);
+  const half = (b.width ?? 44) / 2;
+  const left = [];
+  const right = [];
+  for (let i = 0; i < pts.length; i++) {
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(pts.length - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const l = Math.hypot(dx, dy) || 1;
+    const nx = -dy / l;
+    const ny = dx / l;
+    left.push({ x: pts[i].x + nx * half, y: pts[i].y + ny * half });
+    right.push({ x: pts[i].x - nx * half, y: pts[i].y - ny * half });
+  }
+  return { left, right, center: pts };
+}
+
+// The rails builder: a lead-in straight that turns into one or more chained
+// loop-the-loop rails.
+export function railsPath(b) {
+  const len = b.len ?? 90;
+  const R = b.radius ?? 46;
+  const loops = Math.max(1, Math.round(b.loops ?? 1));
+  const pts = [{ x: 0, y: 0 }];
+  if (len > 0) {
+    const n = Math.max(2, Math.round(len / 12));
+    for (let i = 1; i <= n; i++) pts.push({ x: (len * i) / n, y: 0 });
+  }
+  const steps = 24;
+  for (let k = 0; k < loops; k++) {
+    const cx = len + (2 * k + 1) * R;
+    for (let i = 1; i <= steps; i++) {
+      const a = Math.PI + (i / steps) * Math.PI * 2;
+      pts.push({ x: cx + Math.cos(a) * R, y: Math.sin(a) * R });
+    }
+  }
+  return pts;
 }
 
 export function targetOffsets(b) {
@@ -303,10 +399,204 @@ export const BLOCK_TYPES = {
       const r = (b.size ?? 10) + 6;
       return { x: b.x - r, y: b.y - r, w: r * 2, h: r * 2 };
     }
+  },
+
+  ramp: {
+    label: 'RAMP',
+    short: 'RAMP',
+    icon: 'route',
+    tint: 0x2ee6ff,
+    rotatable: true,
+    defaults: () => ({ rot: 0, len: 140, bend: 0, width: 44, bounce: 0.35 }),
+    fields: [
+      num('len', 'LENGTH', 80, 220, 10),
+      {
+        kind: 'number',
+        key: 'bend',
+        label: 'BEND',
+        min: -90,
+        max: 90,
+        step: 15,
+        suffix: '°',
+        get: (b) => Math.round((b.bend || 0) / DEG),
+        set: (b, v) => {
+          b.bend = v * DEG;
+        }
+      },
+      num('width', 'WIDTH', 28, 64, 4),
+      num('bounce', 'RAILS', 0.2, 1, 0.05, { decimals: 2 }),
+      angleField()
+    ],
+    hit: (b, x, y, pad) => {
+      const c = Math.cos(b.rot || 0);
+      const s = Math.sin(b.rot || 0);
+      const lx = (x - b.x) * c + (y - b.y) * s;
+      const ly = -(x - b.x) * s + (y - b.y) * c;
+      return distToPolyline(lx, ly, guidePoints(b)) <= (b.width ?? 44) / 2 + pad;
+    },
+    bounds: (b) => {
+      const { left, right } = rampPaths(b);
+      const pts = localToWorld(b, [...left, ...right]);
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      const x0 = Math.min(...xs);
+      const y0 = Math.min(...ys);
+      return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+    }
+  },
+
+  rails: {
+    label: 'RAILS',
+    short: 'RAILS',
+    icon: 'infinity',
+    tint: 0xff3fb4,
+    rotatable: true,
+    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90 }),
+    fields: [num('loops', 'LOOPS', 1, 3, 1), num('radius', 'SIZE', 34, 80, 4), num('len', 'LEAD-IN', 40, 200, 10), angleField()],
+    hit: (b, x, y, pad) => {
+      const c = Math.cos(b.rot || 0);
+      const s = Math.sin(b.rot || 0);
+      const lx = (x - b.x) * c + (y - b.y) * s;
+      const ly = -(x - b.x) * s + (y - b.y) * c;
+      return distToPolyline(lx, ly, railsPath(b)) <= 12 + pad;
+    },
+    bounds: (b) => {
+      const pts = localToWorld(b, railsPath(b));
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      const x0 = Math.min(...xs);
+      const y0 = Math.min(...ys);
+      return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+    }
+  },
+
+  custom: {
+    label: 'CUSTOM BLOCK',
+    short: 'CUSTOM',
+    icon: 'box',
+    tint: 0xffffff,
+    rotatable: false,
+    defaults: () => ({
+      shape: 'bumper',
+      name: 'CUSTOM',
+      color: 0x2ee6ff,
+      glow: 0.6,
+      size: 30,
+      bounce: 0.55,
+      points: 100,
+      sound: 'ping'
+    }),
+    fields: [],
+    hit: (b, x, y, pad) => customHit(b, x, y, pad),
+    bounds: (b) => customBounds(b)
   }
 };
 
 export const BLOCK_KINDS = Object.keys(BLOCK_TYPES);
+export const BUILTIN_KINDS = BLOCK_KINDS.filter((k) => k !== 'custom');
+
+// --- custom block geometry -------------------------------------------------
+
+export function customSize(b) {
+  const shape = CUSTOM_SHAPES[b.shape] || CUSTOM_SHAPES.bumper;
+  const s = b.size ?? shape.defaultSize;
+  return Math.max(shape.size.min, Math.min(shape.size.max, s));
+}
+
+function customLocal(b, x, y) {
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  return { lx: (x - b.x) * c + (y - b.y) * s, ly: -(x - b.x) * s + (y - b.y) * c };
+}
+
+export function customHit(b, x, y, pad = 0) {
+  const size = customSize(b);
+  if (b.shape === 'target') {
+    const { lx, ly } = customLocal(b, x, y);
+    return Math.abs(lx) <= size / 2 + pad && Math.abs(ly) <= TARGET_HALF_H + pad;
+  }
+  if (b.shape === 'wall') {
+    const { lx, ly } = customLocal(b, x, y);
+    return Math.abs(lx) <= size / 2 + pad && Math.abs(ly) <= 5 + pad;
+  }
+  return Math.hypot(x - b.x, y - b.y) <= size + pad;
+}
+
+export function customBounds(b) {
+  const size = customSize(b);
+  if (b.shape === 'target') {
+    const half = size / 2;
+    const c = Math.cos(b.rot || 0);
+    const s = Math.sin(b.rot || 0);
+    const w = Math.abs(c) * half * 2 + Math.abs(s) * TARGET_HALF_H * 2;
+    const h = Math.abs(s) * half * 2 + Math.abs(c) * TARGET_HALF_H * 2;
+    return { x: b.x - w / 2, y: b.y - h / 2, w, h };
+  }
+  if (b.shape === 'wall') {
+    const half = size / 2;
+    const c = Math.cos(b.rot || 0);
+    const s = Math.sin(b.rot || 0);
+    const w = Math.abs(c) * half * 2 + Math.abs(s) * 10;
+    const h = Math.abs(s) * half * 2 + Math.abs(c) * 10;
+    return { x: b.x - w / 2, y: b.y - h / 2, w, h };
+  }
+  const r = size + (b.shape === 'light' ? 6 : 0);
+  return { x: b.x - r, y: b.y - r, w: r * 2, h: r * 2 };
+}
+
+export function isBlockRotatable(b) {
+  if (b.type === 'custom') return !!(CUSTOM_SHAPES[b.shape] && CUSTOM_SHAPES[b.shape].rotatable);
+  return !!(BLOCK_TYPES[b.type] && BLOCK_TYPES[b.type].rotatable);
+}
+
+export function blockFields(b) {
+  if (b.type !== 'custom') return BLOCK_TYPES[b.type].fields;
+  const out = [num('points', 'POINTS', 10, 500, 10)];
+  if (b.shape === 'bumper' || b.shape === 'wall' || b.shape === 'target') {
+    out.push(num('bounce', 'BOUNCE', 0.2, 1, 0.05, { decimals: 2 }));
+  }
+  if (CUSTOM_SHAPES[b.shape] && CUSTOM_SHAPES[b.shape].rotatable) out.push(angleField());
+  return out;
+}
+
+export function blockLabel(b) {
+  if (b.type === 'custom') return String(b.name || 'CUSTOM').toUpperCase();
+  return BLOCK_TYPES[b.type] ? BLOCK_TYPES[b.type].label : 'BLOCK';
+}
+
+export function makeCustomDef(c) {
+  const shape = CUSTOM_SHAPES[c.shape] ? c.shape : 'bumper';
+  const sound = CUSTOM_SOUNDS.some((s) => s.id === c.sound) ? c.sound : 'ping';
+  return {
+    id: 'cb' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36),
+    name: (c.name || '').trim().slice(0, 20) || `CUSTOM ${CUSTOM_SHAPES[shape].label}`,
+    shape,
+    color: c.color,
+    glow: c.glow,
+    size: c.size,
+    bounce: c.bounce,
+    points: c.points,
+    sound
+  };
+}
+
+export function makeCustomBlock(def, x, y) {
+  return {
+    type: 'custom',
+    x,
+    y,
+    rot: 0,
+    defId: def.id,
+    name: def.name,
+    shape: def.shape,
+    color: def.color,
+    glow: def.glow,
+    size: def.size,
+    bounce: def.bounce,
+    points: def.points,
+    sound: def.sound
+  };
+}
 
 export function distToPolyline(x, y, pts) {
   let best = Infinity;
@@ -370,19 +660,62 @@ export function blockSegments(b) {
     for (let i = 0; i + 1 < pts.length; i++) {
       segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, e: 0.35 });
     }
+  } else if (b.type === 'custom' && b.shape === 'wall') {
+    const half = customSize(b) / 2;
+    const [p, q] = localToWorld(b, [
+      { x: -half, y: 0 },
+      { x: half, y: 0 }
+    ]);
+    segs.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y, e: b.bounce ?? 0.42 });
+  } else if (b.type === 'ramp') {
+    const { left, right } = rampPaths(b);
+    for (const path of [left, right]) {
+      const pts = localToWorld(b, path);
+      for (let i = 0; i + 1 < pts.length; i++) {
+        segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, e: b.bounce ?? 0.35 });
+      }
+    }
+  } else if (b.type === 'rails') {
+    const pts = localToWorld(b, railsPath(b));
+    for (let i = 0; i + 1 < pts.length; i++) {
+      segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, e: 0.35 });
+    }
   }
 
   return segs;
 }
 
-// Layouts are stored as { bg, blocks: [...] }. Older saves kept separate
-// bumpers/slings arrays; migrate those so nothing is lost.
+function cleanCustomDefs(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((d) => d && typeof d.id === 'string' && CUSTOM_SHAPES[d.shape])
+    .map((d) => ({
+      id: d.id,
+      name: String(d.name || 'CUSTOM').slice(0, 20),
+      shape: d.shape,
+      color: typeof d.color === 'number' ? d.color : 0x2ee6ff,
+      glow: typeof d.glow === 'number' ? Math.max(0, Math.min(1, d.glow)) : 0.6,
+      size: typeof d.size === 'number' ? d.size : CUSTOM_SHAPES[d.shape].defaultSize,
+      bounce: typeof d.bounce === 'number' ? d.bounce : 0.55,
+      points: typeof d.points === 'number' ? d.points : 100,
+      sound: CUSTOM_SOUNDS.some((s) => s.id === d.sound) ? d.sound : 'ping'
+    }));
+}
+
+const validBlock = (b) =>
+  b &&
+  typeof b.x === 'number' &&
+  typeof b.y === 'number' &&
+  (b.type === 'custom' ? !!CUSTOM_SHAPES[b.shape] : !!BLOCK_TYPES[b.type]);
+
+// Layouts are stored as { bg, blocks: [...], customBlocks: [...] }. Older
+// saves kept separate bumpers/slings arrays; migrate those so nothing is lost.
 export function migrateLayout(layout) {
   if (!layout || typeof layout !== 'object') return null;
 
   if (Array.isArray(layout.blocks)) {
-    const blocks = layout.blocks.filter((b) => b && BLOCK_TYPES[b.type] && typeof b.x === 'number' && typeof b.y === 'number');
-    return { bg: typeof layout.bg === 'string' ? layout.bg : null, blocks };
+    const blocks = layout.blocks.filter(validBlock);
+    return { bg: typeof layout.bg === 'string' ? layout.bg : null, blocks, customBlocks: cleanCustomDefs(layout.customBlocks) };
   }
 
   if (Array.isArray(layout.bumpers) && Array.isArray(layout.slings)) {
@@ -413,7 +746,7 @@ export function migrateLayout(layout) {
         color: s.color ?? SLING_COLOR
       });
     });
-    return { bg: typeof layout.bg === 'string' ? layout.bg : null, blocks };
+    return { bg: typeof layout.bg === 'string' ? layout.bg : null, blocks, customBlocks: [] };
   }
 
   return null;

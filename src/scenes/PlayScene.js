@@ -3,7 +3,7 @@
 
 import { TABLE } from '../table.js';
 import { PinballSim } from '../physics.js';
-import { computeLayout, COARSE } from '../layout.js';
+import { computeLayout, COARSE, setOrientation } from '../layout.js';
 import {
   makeTableBackdrop,
   applyTableBackdrop,
@@ -19,12 +19,14 @@ import { BlockView } from '../blockview.js';
 import { Hud } from '../hud.js';
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
+import { playCustomSound } from '../sfx.js';
 
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 const BALL_TEX_WORLD = 48;
 const TOTAL_BALLS = 3;
 const CIRCLE_TEX_RING = 92 / 240; // ring radius as a fraction of texture size
+const JOY_STICK_RING = 88 / 240;
 
 export class PlayScene extends Phaser.Scene {
   constructor() {
@@ -39,6 +41,8 @@ export class PlayScene extends Phaser.Scene {
     this.state = 'play';
     this.userPaused = false;
     this.btnHeld = { left: false, right: false, plunge: false };
+    this.joyHeld = { left: false, right: false, plunge: false };
+    this.joyPointer = null;
     this.pointerActions = new Map();
     this.launchedOnce = false;
   }
@@ -53,7 +57,7 @@ export class PlayScene extends Phaser.Scene {
     makeBallTexture(this);
     makeFlipperTextures(this);
     makeUiTextures(this);
-    registerIcons(this, ['arrow-up', 'rotate-ccw', 'pencil-ruler'], 96, '#ffffff');
+    registerIcons(this, ['arrow-up', 'rotate-ccw', 'rotate-cw', 'pencil-ruler'], 96, '#ffffff');
 
     this.cameras.main.setBackgroundColor(0x04051a);
 
@@ -62,13 +66,14 @@ export class PlayScene extends Phaser.Scene {
     this.sim.onSlingHit = (i) => this.onSlingHit(i);
     this.sim.onFlipperHit = () => haptic('flipper');
     this.sim.onDrain = () => this.onDrain();
-    this.sim.onTargetHit = (i) => this.onBlockScore(i, 0xffb31f, 'target');
-    this.sim.onSpinnerScore = (i, points) => this.onBlockScore(i, 0x4dffb8, 'spinner', points);
-    this.sim.onRolloverHit = (i) => this.onBlockScore(i, 0x9a6bff, 'rollover');
+    this.sim.onTargetHit = (i) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0xffb31f, 'target');
+    this.sim.onSpinnerScore = (i, points) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x4dffb8, 'spinner', points);
+    this.sim.onRolloverHit = (i) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x9a6bff, 'rollover');
 
     this.buildTable();
     this.hud = new Hud(this);
     this.hud.onMaker = () => this.openMaker();
+    this.hud.onRotate = () => this.toggleOrientation();
     this.buildControls();
     this.buildOverlays();
     this.setupKeys();
@@ -157,12 +162,20 @@ export class PlayScene extends Phaser.Scene {
 
     this.btnLeft = mk('ui-btn-left');
     this.btnRight = mk('ui-btn-right');
-    this.btnLaunch = mk('ui-btn-launch');
-    this.btnLaunchIcon = this.add
-      .image(0, 0, 'icon-arrow-up')
-      .setDepth(301)
-      .setDisplaySize(30, 30)
-      .setTint(0xffe08a);
+
+    // On-screen joystick: push left or right to flip, push up to pull the
+    // plunger. It sets the same intentions as the keys and the side buttons.
+    this.joyBase = this.add.image(0, 0, 'ui-joystick-base').setDepth(300).setInteractive();
+    this.joyKnob = this.add.image(0, 0, 'ui-joystick-knob').setDepth(302);
+    this.joyPointer = null;
+    this.joyHeld = { left: false, right: false, plunge: false };
+    this.joyBase.on('pointerdown', (pointer) => {
+      this.joyPointer = pointer.id;
+      this.updateJoystick(pointer);
+    });
+    this.input.on('pointermove', (pointer) => {
+      if (pointer.id === this.joyPointer) this.updateJoystick(pointer);
+    });
 
     const bind = (obj, action) => {
       obj.on('pointerdown', (pointer) => {
@@ -172,9 +185,9 @@ export class PlayScene extends Phaser.Scene {
     };
     bind(this.btnLeft, 'left');
     bind(this.btnRight, 'right');
-    bind(this.btnLaunch, 'plunge');
 
     const release = (pointer) => {
+      if (pointer.id === this.joyPointer) this.releaseJoystick();
       const action = this.pointerActions.get(pointer.id);
       if (!action) return;
       this.pointerActions.delete(pointer.id);
@@ -182,6 +195,33 @@ export class PlayScene extends Phaser.Scene {
     };
     this.input.on('pointerup', release);
     this.input.on('pointerupoutside', release);
+  }
+
+  updateJoystick(pointer) {
+    if (!this.joyBase) return;
+    const bx = this.joyBase.x;
+    const by = this.joyBase.y;
+    const maxR = this.joyBase.displayWidth * 0.17;
+    let dx = pointer.x - bx;
+    let dy = pointer.y - by;
+    const d = Math.hypot(dx, dy);
+    if (d > maxR && d > 0) {
+      dx = (dx / d) * maxR;
+      dy = (dy / d) * maxR;
+    }
+    this.joyKnob.setPosition(bx + dx, by + dy);
+    const dz = maxR * 0.28;
+    this.joyHeld.left = dx < -dz;
+    this.joyHeld.right = dx > dz;
+    this.joyHeld.plunge = dy < -dz;
+  }
+
+  releaseJoystick() {
+    this.joyPointer = null;
+    this.joyHeld.left = false;
+    this.joyHeld.right = false;
+    this.joyHeld.plunge = false;
+    if (this.joyKnob && this.joyBase) this.joyKnob.setPosition(this.joyBase.x, this.joyBase.y);
   }
 
   setBtn(action, down) {
@@ -290,6 +330,7 @@ export class PlayScene extends Phaser.Scene {
     this.keyEsc = this.input.keyboard.addKey('ESC');
     this.keyEnter = this.input.keyboard.addKey('ENTER');
     this.keyM = this.input.keyboard.addKey('M');
+    this.keyT = this.input.keyboard.addKey('T');
     this.input.keyboard.addCapture('SPACE,UP,DOWN,LEFT,RIGHT');
   }
 
@@ -321,9 +362,10 @@ export class PlayScene extends Phaser.Scene {
       this.btnLeft.setPosition(b.x + R + 18, cy).setDisplaySize(D, D);
       this.btnRight.setPosition(b.x + b.w - R - 18, cy).setDisplaySize(D, D);
 
-      const pw = Math.min(150, b.w * 0.32);
-      this.btnLaunch.setPosition(b.x + b.w / 2, cy).setDisplaySize(pw, pw / 2);
-      this.btnLaunchIcon.setPosition(b.x + b.w / 2, cy).setDisplaySize(26, 26);
+      const jr = Phaser.Math.Clamp(Math.min(b.h * 0.42, b.w * 0.115), 26, 44);
+      const JD = jr / JOY_STICK_RING;
+      this.joyBase.setPosition(b.x + b.w * 0.5, cy).setDisplaySize(JD, JD);
+      this.joyKnob.setPosition(b.x + b.w * 0.5, cy).setDisplaySize(JD * 0.8, JD * 0.8);
     } else {
       const R = Phaser.Math.Clamp(Math.min(b.w * 0.36, b.h * 0.16), 26, 42);
       const cx = b.x + b.w * 0.5;
@@ -331,10 +373,18 @@ export class PlayScene extends Phaser.Scene {
       this.btnLeft.setPosition(cx, b.y + b.h * 0.2).setDisplaySize(D, D);
       this.btnRight.setPosition(cx, b.y + b.h * 0.8).setDisplaySize(D, D);
 
-      const pw = Math.min(b.w * 0.86, 110);
-      this.btnLaunch.setPosition(cx, b.y + b.h * 0.5).setDisplaySize(pw, pw / 2);
-      this.btnLaunchIcon.setPosition(cx, b.y + b.h * 0.5).setDisplaySize(24, 24);
+      const jr = Phaser.Math.Clamp(Math.min(b.w * 0.38, b.h * 0.1), 26, 42);
+      const JD = jr / JOY_STICK_RING;
+      this.joyBase.setPosition(cx, b.y + b.h * 0.5).setDisplaySize(JD, JD);
+      this.joyKnob.setPosition(cx, b.y + b.h * 0.5).setDisplaySize(JD * 0.8, JD * 0.8);
     }
+  }
+
+  toggleOrientation() {
+    const horizontal = !!(this.lay && this.lay.landscape);
+    setOrientation(horizontal ? 'v' : 'h');
+    this.onResize(this.scale.gameSize);
+    haptic('tick');
   }
 
   layoutOverlays(lay) {
@@ -397,6 +447,10 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
 
+    if (Phaser.Input.Keyboard.JustDown(this.keyT)) {
+      this.toggleOrientation();
+    }
+
     if (this.state === 'gameover') {
       if (
         Phaser.Input.Keyboard.JustDown(this.cursors.space) ||
@@ -418,10 +472,10 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
 
-    // One set of intentions: keys and on-screen buttons both set these.
-    const left = this.cursors.left.isDown || this.keyA.isDown || this.btnHeld.left;
-    const right = this.cursors.right.isDown || this.keyD.isDown || this.btnHeld.right;
-    const plunge = this.cursors.space.isDown || this.btnHeld.plunge;
+    // One set of intentions: keys, side buttons and the joystick all set these.
+    const left = this.cursors.left.isDown || this.keyA.isDown || this.btnHeld.left || this.joyHeld.left;
+    const right = this.cursors.right.isDown || this.keyD.isDown || this.btnHeld.right || this.joyHeld.right;
+    const plunge = this.cursors.space.isDown || this.btnHeld.plunge || this.joyHeld.plunge;
 
     this.sim.setFlipper('L', left);
     this.sim.setFlipper('R', right);
@@ -487,6 +541,7 @@ export class PlayScene extends Phaser.Scene {
   onBumperHit(i) {
     const b = this.layout.blocks[i];
     this.addScore(b.points, b.x, b.y - 44, b.color);
+    if (b.type === 'custom' && b.sound) playCustomSound(b.sound);
     haptic('bumper');
   }
 
@@ -500,6 +555,7 @@ export class PlayScene extends Phaser.Scene {
     const b = this.layout.blocks[i];
     const points = pointsOverride ?? b.points ?? 50;
     this.addScore(points, b.x, b.y - 30, colorHex);
+    if (b.type === 'custom' && b.sound) playCustomSound(b.sound);
     if (kind === 'target') haptic('bumper');
     else haptic('tick');
   }
@@ -574,6 +630,7 @@ export class PlayScene extends Phaser.Scene {
     this.btnHeld.left = false;
     this.btnHeld.right = false;
     this.btnHeld.plunge = false;
+    if (this.joyHeld) this.releaseJoystick();
     this.sim.plungerHeld = false;
     this.overScore.setText(String(this.score));
     this.over.setVisible(true);
@@ -587,6 +644,7 @@ export class PlayScene extends Phaser.Scene {
       this.btnHeld.left = false;
       this.btnHeld.right = false;
       this.btnHeld.plunge = false;
+      if (this.joyHeld) this.releaseJoystick();
       this.sim.plungerHeld = false;
     }
   }

@@ -3,6 +3,7 @@
 
 import { PlayScene } from './scenes/PlayScene.js';
 import { MakerScene } from './scenes/MakerScene.js';
+import { TablesScene } from './scenes/TablesScene.js';
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new Phaser.Game({
@@ -36,5 +37,5 @@ window.game = new Phaser.Game({
     activePointers: 3
   },
 
-  scene: [PlayScene, MakerScene]
+  scene: [PlayScene, MakerScene, TablesScene]
 });

@@ -11,6 +11,7 @@ import {
   blockSegments,
   targetOffsets,
   localToWorld,
+  customSize,
   SPINNER_RADIUS,
   ROLLOVER_A,
   ROLLOVER_B,
@@ -64,18 +65,21 @@ export class PinballSim {
     // Per-block runtime state.
     this.rt = this.blocks.map((b) => {
       const rt = { flash: 0 };
-      if (b.type === 'spinner') {
+      const shape = b.type === 'custom' ? b.shape : b.type;
+      if (shape === 'spinner') {
         rt.angle = 0;
         rt.vel = 0;
-      } else if (b.type === 'rollover') {
+      } else if (shape === 'rollover' || (shape === 'light' && b.type === 'custom')) {
         rt.lit = false;
         rt.litUntil = 0;
         rt.inside = false;
-      } else if (b.type === 'targets') {
-        rt.targets = targetOffsets(b).map((off) => {
+      } else if (shape === 'targets' || shape === 'target') {
+        const halfW = shape === 'target' ? customSize(b) / 2 : TARGET_HALF_W;
+        const offsets = shape === 'target' ? [0] : targetOffsets(b);
+        rt.targets = offsets.map((off) => {
           const [p, q] = localToWorld(b, [
-            { x: off - TARGET_HALF_W, y: 0 },
-            { x: off + TARGET_HALF_W, y: 0 }
+            { x: off - halfW, y: 0 },
+            { x: off + halfW, y: 0 }
           ]);
           return { x1: p.x, y1: p.y, x2: q.x, y2: q.y, up: true, downUntil: 0, flash: 0 };
         });
@@ -169,9 +173,10 @@ export class PinballSim {
     // hit flashes and per-block animation state
     this.blocks.forEach((b, i) => {
       const rt = this.rt[i];
+      const shape = b.type === 'custom' ? b.shape : b.type;
       if (rt.flash > 0) rt.flash = Math.max(0, rt.flash - dt * 3.4);
 
-      if (b.type === 'targets') {
+      if (shape === 'targets' || shape === 'target') {
         for (const t of rt.targets) {
           if (t.flash > 0) t.flash = Math.max(0, t.flash - dt * 4);
           if (!t.up && this.time >= t.downUntil) {
@@ -180,7 +185,7 @@ export class PinballSim {
             rt.flash = Math.max(rt.flash, 0.6);
           }
         }
-      } else if (b.type === 'spinner') {
+      } else if (shape === 'spinner') {
         rt.vel *= Math.exp(-dt * 1.3);
         if (rt.vel < 0.05) rt.vel = 0;
         const prev = rt.angle;
@@ -190,7 +195,7 @@ export class PinballSim {
           rt.flash = 1;
           if (this.onSpinnerScore) this.onSpinnerScore(i, (b.points ?? 50) * Math.min(turns, 4));
         }
-      } else if (b.type === 'rollover') {
+      } else if (shape === 'rollover' || (b.type === 'custom' && shape === 'light')) {
         rt.lit = this.time < rt.litUntil;
       }
     });
@@ -336,8 +341,10 @@ export class PinballSim {
 
   collideBumpers(b) {
     this.blocks.forEach((bumper, i) => {
-      if (bumper.type !== 'bumper') return;
-      const minD = BALL_R + bumper.r;
+      const isCustom = bumper.type === 'custom' && bumper.shape === 'bumper';
+      if (bumper.type !== 'bumper' && !isCustom) return;
+      const radius = isCustom ? customSize(bumper) : bumper.r;
+      const minD = BALL_R + radius;
       const dx = b.x - bumper.x;
       const dy = b.y - bumper.y;
       const d = Math.hypot(dx, dy);
@@ -369,8 +376,10 @@ export class PinballSim {
   // target down and it stays down until its reset delay elapses.
   collideTargets(b) {
     this.blocks.forEach((blk, i) => {
-      if (blk.type !== 'targets') return;
+      const isCustom = blk.type === 'custom' && blk.shape === 'target';
+      if (blk.type !== 'targets' && !isCustom) return;
       const rt = this.rt[i];
+      const e = isCustom ? (blk.bounce ?? 0.35) : 0.35;
       for (const t of rt.targets) {
         if (!t.up) continue;
         const cp = closestPointOnSegment(b.x, b.y, t.x1, t.y1, t.x2, t.y2);
@@ -387,13 +396,13 @@ export class PinballSim {
 
         const vn = b.vx * nx + b.vy * ny;
         if (vn >= 0) continue;
-        const j = -(1 + 0.35) * vn;
+        const j = -(1 + e) * vn;
         b.vx += nx * j;
         b.vy += ny * j;
 
         if (vn < -45) {
           t.up = false;
-          t.downUntil = this.time + (blk.resetDelay ?? 2);
+          t.downUntil = this.time + (blk.resetDelay ?? (isCustom ? 2 : 2));
           t.flash = 1;
           rt.flash = 1;
           if (this.onTargetHit) this.onTargetHit(i);
@@ -411,16 +420,18 @@ export class PinballSim {
       const rt = this.rt[i];
       const dx = b.x - blk.x;
       const dy = b.y - blk.y;
+      const shape = blk.type === 'custom' ? blk.shape : blk.type;
 
-      if (blk.type === 'spinner') {
-        if (dx * dx + dy * dy > SPINNER_RADIUS * SPINNER_RADIUS) return;
+      if (shape === 'spinner') {
+        const radius = blk.type === 'custom' ? customSize(blk) : SPINNER_RADIUS;
+        if (dx * dx + dy * dy > radius * radius) return;
         const speed = Math.hypot(b.vx, b.vy);
         if (speed > 60) {
           const goal = Math.min(38, speed * 0.024) * (blk.spinSpeed ?? 1);
           if (goal > rt.vel) rt.vel = goal;
           rt.flash = Math.max(rt.flash, 0.35);
         }
-      } else if (blk.type === 'rollover') {
+      } else if (shape === 'rollover') {
         const c = Math.cos(blk.rot || 0);
         const s = Math.sin(blk.rot || 0);
         const lx = dx * c + dy * s;
@@ -433,9 +444,21 @@ export class PinballSim {
           if (this.onRolloverHit) this.onRolloverHit(i);
         }
         rt.inside = inside;
-      } else if (blk.type === 'light') {
-        const r = (blk.size ?? 10) + BALL_R;
-        if (dx * dx + dy * dy < r * r) rt.flash = Math.max(rt.flash, 0.8);
+      } else if (shape === 'light') {
+        const r = (blk.type === 'custom' ? customSize(blk) : (blk.size ?? 10)) + BALL_R;
+        if (dx * dx + dy * dy < r * r) {
+          rt.flash = Math.max(rt.flash, 0.8);
+          if (blk.type === 'custom') {
+            if (!rt.inside) {
+              rt.litUntil = this.time + 2.5;
+              rt.lit = true;
+              if (this.onRolloverHit) this.onRolloverHit(i);
+            }
+            rt.inside = true;
+          }
+        } else if (blk.type === 'custom') {
+          rt.inside = false;
+        }
       }
     });
   }

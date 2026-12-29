@@ -4,8 +4,29 @@
 
 export const COARSE = window.matchMedia('(any-pointer: coarse)').matches;
 
-export function computeLayout(width, height) {
-  const landscape = width > height * 1.15;
+const ORIENT_KEY = 'pinballMaker.orientation';
+
+// 'h' for horizontal play (table turned sideways), 'v' for vertical play, or
+// null to follow the device's own shape.
+export function getOrientation() {
+  try {
+    const v = window.localStorage.getItem(ORIENT_KEY);
+    return v === 'h' || v === 'v' ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function setOrientation(v) {
+  try {
+    window.localStorage.setItem(ORIENT_KEY, v);
+  } catch (e) {
+    // storage unavailable: the choice lasts this session
+  }
+}
+
+export function computeLayout(width, height, orientation = getOrientation()) {
+  const landscape = orientation ? orientation === 'h' : width > height * 1.15;
   const coarse = COARSE;
 
   if (!landscape) {

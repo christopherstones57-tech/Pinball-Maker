@@ -5,7 +5,7 @@
 // a live Preview button that plays the table at once.
 
 import { TABLE } from '../table.js';
-import { computeLayout, COARSE } from '../layout.js';
+import { computeLayout, COARSE, setOrientation } from '../layout.js';
 import {
   makeTableBackdrop,
   applyTableBackdrop,
@@ -17,15 +17,36 @@ import { makeUiTextures } from '../uiart.js';
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
 import { makeChipButton } from '../chip.js';
-import { GRID, loadActiveLayout, saveActiveLayout, getDraft, setDraft } from '../tableData.js';
-import { BLOCK_TYPES, BLOCK_KINDS, makeBlock } from '../blocks.js';
+import {
+  GRID,
+  loadActiveLayout,
+  saveActiveLayout,
+  getActiveTableName,
+  getDraft,
+  setDraft
+} from '../tableData.js';
+import {
+  BLOCK_TYPES,
+  BLOCK_KINDS,
+  BUILTIN_KINDS,
+  CUSTOM_SHAPES,
+  CUSTOM_SHAPE_KINDS,
+  CUSTOM_COLORS,
+  CUSTOM_SOUNDS,
+  makeBlock,
+  makeCustomDef,
+  makeCustomBlock,
+  blockFields,
+  blockLabel,
+  isBlockRotatable
+} from '../blocks.js';
 import { makeBlockTextures } from '../blockart.js';
 import { BlockView } from '../blockview.js';
 
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const BAR_H = 50;
 const ROW_H = 34;
-const NUM_ROWS = 4;
+const NUM_ROWS = 5;
 
 export class MakerScene extends Phaser.Scene {
   constructor() {
@@ -34,6 +55,7 @@ export class MakerScene extends Phaser.Scene {
 
   init() {
     this.layout = getDraft() || loadActiveLayout();
+    if (!Array.isArray(this.layout.customBlocks)) this.layout.customBlocks = [];
     this.undoStack = [];
     this.selected = null; // index into layout.blocks
     this.mode = 'move'; // 'move' | 'place'
@@ -42,6 +64,8 @@ export class MakerScene extends Phaser.Scene {
     this.lay = null;
     this.drag = null;
     this.selectedTime = 0;
+    this.creator = null;
+    this.nameInput = null;
   }
 
   create() {
@@ -54,7 +78,7 @@ export class MakerScene extends Phaser.Scene {
       this,
       [
         'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'grid-3x3',
-        'image-up', 'image-off', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
+        'image-up', 'image-off', 'x', 'check', 'layout-grid', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
       ],
       96,
       '#ffffff'
@@ -70,6 +94,7 @@ export class MakerScene extends Phaser.Scene {
     this.buildBars();
     this.buildPalette();
     this.buildPanel();
+    this.buildCreator();
     this.buildToast();
 
     this.setupInput();
@@ -79,6 +104,7 @@ export class MakerScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.scale.off('resize', this.onResize, this);
       this.input.keyboard.removeAllKeys(true);
+      this.removeNameInput();
     });
 
     this.onResize(this.scale.gameSize);
@@ -152,6 +178,8 @@ export class MakerScene extends Phaser.Scene {
     this.btnBgClear = mk('image-off', () => this.clearBackground());
     this.btnSave = mk('save', () => this.saveTable());
     this.btnPlay = mk('play', () => this.playTable(), true);
+    this.btnRotate = mk('rotate-cw', () => this.toggleOrientation());
+    this.btnTables = mk('layout-grid', () => this.openTables());
 
     this.stripGfx = this.add.graphics().setDepth(D - 2);
     this.hintText = this.add
@@ -164,7 +192,7 @@ export class MakerScene extends Phaser.Scene {
     const D = 220;
     this.palette = this.add.container(0, 0).setDepth(D);
     this.chips = {};
-    for (const kind of BLOCK_KINDS) {
+    for (const kind of BUILTIN_KINDS) {
       const type = BLOCK_TYPES[kind];
       const chip = makeChipButton(this, {
         icon: type.icon,
@@ -176,6 +204,42 @@ export class MakerScene extends Phaser.Scene {
       this.palette.add(chip.container);
       this.chips[kind] = chip;
     }
+    this.btnNew = makeChipButton(this, {
+      icon: 'plus',
+      size: 34,
+      hot: true,
+      depth: D + 1,
+      onTap: () => this.openCreator()
+    });
+    this.palette.add(this.btnNew.container);
+    this.customChips = [];
+  }
+
+  // Rebuild the custom-block chips from layout.customBlocks, beside the
+  // built-ins in the palette.
+  rebuildCustomChips() {
+    const D = 220;
+    for (const c of this.customChips) c.chip.container.destroy(true);
+    this.customChips = [];
+    for (const def of this.layout.customBlocks) {
+      const shape = CUSTOM_SHAPES[def.shape] || CUSTOM_SHAPES.bumper;
+      const kind = 'c:' + def.id;
+      const chip = makeChipButton(this, {
+        icon: shape.icon,
+        size: 32,
+        tint: def.color,
+        depth: D + 1,
+        onTap: () => this.setPaletteKind(kind)
+      });
+      this.palette.add(chip.container);
+      this.customChips.push({ def, chip, kind });
+    }
+  }
+
+  paletteDef(kind) {
+    if (!kind || !kind.startsWith('c:')) return null;
+    const id = kind.slice(2);
+    return this.layout.customBlocks.find((d) => d.id === id) || null;
   }
 
   buildPanel() {
@@ -243,6 +307,330 @@ export class MakerScene extends Phaser.Scene {
       .setAlpha(0);
   }
 
+  // ---------- block creator ----------
+
+  buildCreator() {
+    const D = 500;
+    this.creatorRoot = this.add.container(0, 0).setDepth(D).setVisible(false);
+    this.creatorBg = this.add.graphics();
+    this.creatorRoot.add(this.creatorBg);
+
+    const labelStyle = { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#8fa2ff' };
+    const valueStyle = { fontFamily: SANS, fontSize: '14px', fontStyle: '800', color: '#ffffff', align: 'center' };
+
+    this.creatorTitle = this.add
+      .text(0, 0, 'BLOCK CREATOR', { fontFamily: SANS, fontSize: '13px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.creatorNameLabel = this.add.text(0, 0, 'NAME', labelStyle).setOrigin(0, 0.5);
+    this.creatorShapeLabel = this.add.text(0, 0, 'SHAPE', labelStyle).setOrigin(0, 0.5);
+    this.creatorShapeName = this.add
+      .text(0, 0, '', { fontFamily: SANS, fontSize: '12px', fontStyle: '800', color: '#2ee6ff' })
+      .setOrigin(0, 0.5);
+    this.creatorRoot.add([
+      this.creatorTitle,
+      this.creatorNameLabel,
+      this.creatorShapeLabel,
+      this.creatorShapeName
+    ]);
+
+    this.creatorShapeChips = {};
+    for (const shape of CUSTOM_SHAPE_KINDS) {
+      const st = CUSTOM_SHAPES[shape];
+      const chip = makeChipButton(this, {
+        icon: st.icon,
+        size: 32,
+        depth: D + 1,
+        onTap: () => this.setCreatorShape(shape)
+      });
+      this.creatorRoot.add(chip.container);
+      this.creatorShapeChips[shape] = chip;
+    }
+
+    this.creatorRows = [];
+    for (let i = 0; i < 4; i++) {
+      const label = this.add.text(0, 0, '', labelStyle).setOrigin(0, 0.5);
+      const value = this.add.text(0, 0, '', valueStyle).setOrigin(0.5);
+      const row = { label, value, field: null };
+      row.minus = makeChipButton(this, { icon: 'minus', size: 30, depth: D + 1, onTap: () => this.stepCreatorField(row.field, -1) });
+      row.plus = makeChipButton(this, { icon: 'plus', size: 30, depth: D + 1, onTap: () => this.stepCreatorField(row.field, 1) });
+      this.creatorRoot.add([label, value, row.minus.container, row.plus.container]);
+      this.creatorRows.push(row);
+    }
+
+    this.creatorSwatchLabel = this.add.text(0, 0, 'COLOUR', labelStyle).setOrigin(0, 0.5);
+    this.creatorSwatchGfx = this.add.graphics();
+    this.creatorRoot.add([this.creatorSwatchLabel, this.creatorSwatchGfx]);
+    this.creatorZones = CUSTOM_COLORS.map((color, i) => {
+      const z = this.add.zone(0, 0, 30, 30).setInteractive({ useHandCursor: true });
+      z.on('pointerup', () => this.setCreatorColor(i));
+      this.creatorRoot.add(z);
+      return z;
+    });
+
+    this.creatorSoundLabel = this.add.text(0, 0, 'SOUND', labelStyle).setOrigin(0, 0.5);
+    this.creatorSoundValue = this.add.text(0, 0, '', valueStyle).setOrigin(0.5);
+    this.creatorSoundMinus = makeChipButton(this, { icon: 'minus', size: 30, depth: D + 1, onTap: () => this.cycleCreatorSound(-1) });
+    this.creatorSoundPlus = makeChipButton(this, { icon: 'plus', size: 30, depth: D + 1, onTap: () => this.cycleCreatorSound(1) });
+    this.creatorRoot.add([
+      this.creatorSoundLabel,
+      this.creatorSoundValue,
+      this.creatorSoundMinus.container,
+      this.creatorSoundPlus.container
+    ]);
+
+    this.creatorSave = makeChipButton(this, { icon: 'check', size: 36, hot: true, depth: D + 1, onTap: () => this.saveCreator() });
+    this.creatorCancel = makeChipButton(this, { icon: 'x', size: 36, depth: D + 1, onTap: () => this.closeCreator() });
+    this.creatorRoot.add([this.creatorSave.container, this.creatorCancel.container]);
+  }
+
+  openCreator() {
+    this.drag = null;
+    this.selected = null;
+    this.mode = 'move';
+    this.creator = {
+      name: '',
+      shape: 'bumper',
+      color: CUSTOM_COLORS[0],
+      glow: 0.6,
+      size: CUSTOM_SHAPES.bumper.defaultSize,
+      bounce: 0.55,
+      points: 100,
+      sound: 'ping'
+    };
+    this.creatorRoot.setVisible(true);
+    this.createNameInput();
+    this.refreshCreator();
+    this.updatePalette();
+    this.updatePanel();
+    this.drawOverlay(0);
+    haptic('tick');
+  }
+
+  closeCreator() {
+    this.creator = null;
+    this.creatorRoot.setVisible(false);
+    this.removeNameInput();
+    this.updatePalette();
+    this.updatePanel();
+  }
+
+  createNameInput() {
+    this.removeNameInput();
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 20;
+    input.placeholder = 'NAME';
+    input.setAttribute('autocapitalize', 'characters');
+    input.style.position = 'fixed';
+    input.style.zIndex = '20';
+    input.style.background = '#141847';
+    input.style.color = '#ffffff';
+    input.style.border = '2px solid #2ee6ff';
+    input.style.borderRadius = '10px';
+    input.style.padding = '0 10px';
+    input.style.font = '800 14px -apple-system, system-ui, sans-serif';
+    input.style.outline = 'none';
+    input.style.boxSizing = 'border-box';
+    input.addEventListener('input', () => {
+      if (this.creator) this.creator.name = input.value;
+    });
+    document.body.appendChild(input);
+    this.nameInput = input;
+  }
+
+  removeNameInput() {
+    if (this.nameInput) {
+      this.nameInput.remove();
+      this.nameInput = null;
+    }
+  }
+
+  creatorFields() {
+    const c = this.creator;
+    const shape = CUSTOM_SHAPES[c.shape];
+    return [
+      { key: 'glow', label: 'GLOW', min: 0, max: 1, step: 0.1, decimals: 1 },
+      { key: 'size', label: shape.sizeLabel, min: shape.size.min, max: shape.size.max, step: shape.size.step },
+      { key: 'bounce', label: 'BOUNCE', min: 0.2, max: 1, step: 0.05, decimals: 2 },
+      { key: 'points', label: 'POINTS', min: 10, max: 500, step: 10 }
+    ];
+  }
+
+  refreshCreator() {
+    if (!this.creator) return;
+    const c = this.creator;
+    const shape = CUSTOM_SHAPES[c.shape];
+    const fields = this.creatorFields();
+    this.creatorRows.forEach((row, i) => {
+      const f = fields[i];
+      row.field = f;
+      if (f) {
+        row.label.setText(f.label);
+        row.value.setText(this.formatField(f, c[f.key]));
+      }
+    });
+    this.creatorShapeName.setText(shape.label);
+    for (const s of CUSTOM_SHAPE_KINDS) {
+      const chip = this.creatorShapeChips[s];
+      chip.setHot(s === c.shape);
+      chip.setActive(s === c.shape);
+    }
+    const sound = CUSTOM_SOUNDS.find((x) => x.id === c.sound) || CUSTOM_SOUNDS[0];
+    this.creatorSoundValue.setText(sound.label);
+    this.layoutCreator();
+  }
+
+  layoutCreator() {
+    if (!this.creator || !this.lay) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    const c = this.creator;
+
+    const pw = Math.min(430, w - 12);
+    const px = w / 2 - pw / 2;
+    const rowH = 36;
+    const rowsTop = 138;
+    const colorDy = rowsTop + 4 * rowH + 12;
+    const soundDy = colorDy + 38;
+    const ph = Math.min(h - 16, soundDy + 32);
+    const py = h / 2 - ph / 2;
+
+    const g = this.creatorBg;
+    g.clear();
+    g.fillStyle(0x04051a, 0.72);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x0d0f2e, 0.98);
+    g.fillRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(2, 0x9a6bff, 0.9);
+    g.strokeRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(1, 0x2ee6ff, 0.35);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+
+    this.creatorTitle.setPosition(px + 14, py + 24);
+
+    const bs = 32;
+    this.creatorSave.setSize(bs).setPos(px + pw - 14 - bs / 2, py + 24);
+    this.creatorCancel.setSize(bs).setPos(px + pw - 14 - bs - 6 - bs / 2, py + 24);
+
+    // name row (the text box itself is a DOM input laid over the canvas)
+    this.creatorNameLabel.setPosition(px + 14, py + 64);
+    this.nameBox = { x: px + 104, y: py + 64 - 15, w: pw - 104 - 14, h: 30 };
+    if (this.nameInput) {
+      const rect = this.game.canvas.getBoundingClientRect();
+      this.nameInput.style.left = `${rect.left + this.nameBox.x}px`;
+      this.nameInput.style.top = `${rect.top + this.nameBox.y}px`;
+      this.nameInput.style.width = `${this.nameBox.w}px`;
+      this.nameInput.style.height = `${this.nameBox.h}px`;
+    }
+
+    // shape row
+    const shapeCy = py + 106;
+    this.creatorShapeLabel.setPosition(px + 14, shapeCy);
+    const shapeGap = 4;
+    const shapeSize = 30;
+    const shapeX0 = px + 104 + shapeSize / 2;
+    CUSTOM_SHAPE_KINDS.forEach((s, i) => {
+      this.creatorShapeChips[s].setSize(shapeSize).setPos(shapeX0 + i * (shapeSize + shapeGap), shapeCy);
+    });
+    this.creatorShapeName.setPosition(shapeX0 + 5 * (shapeSize + shapeGap) + 2, shapeCy);
+
+    // numeric rows
+    const plusX = px + pw - 30;
+    const minusX = px + pw - 104;
+    const valueX = (plusX + minusX) / 2;
+    this.creatorRows.forEach((row, i) => {
+      const cy = py + rowsTop + i * rowH + rowH / 2 - 6;
+      row.label.setPosition(px + 14, cy);
+      row.value.setPosition(valueX, cy);
+      row.minus.setSize(30).setPos(minusX, cy);
+      row.plus.setSize(30).setPos(plusX, cy);
+    });
+
+    // colour swatches
+    const colorCy = py + colorDy;
+    this.creatorSwatchLabel.setPosition(px + 14, colorCy);
+    const sg = this.creatorSwatchGfx;
+    sg.clear();
+    const startX = px + 104;
+    const avail = px + pw - 16 - startX;
+    const gap = Math.min(40, avail / CUSTOM_COLORS.length);
+    const sw = Math.min(24, gap - 6);
+    CUSTOM_COLORS.forEach((color, i) => {
+      const x = startX + (i + 0.5) * gap;
+      const z = this.creatorZones[i];
+      z.setPosition(x, colorCy);
+      z.setSize(sw + 8, sw + 8);
+      if (z.input && z.input.hitArea) z.input.hitArea.setSize(sw + 8, sw + 8);
+      sg.fillStyle(color, 1);
+      sg.fillCircle(x, colorCy, sw / 2);
+      const active = c.color === color;
+      sg.lineStyle(active ? 3 : 1.5, 0xffffff, active ? 1 : 0.45);
+      sg.strokeCircle(x, colorCy, sw / 2);
+    });
+
+    // sound row
+    const soundCy = py + soundDy;
+    this.creatorSoundLabel.setPosition(px + 14, soundCy);
+    this.creatorSoundValue.setPosition(valueX, soundCy);
+    this.creatorSoundMinus.setSize(30).setPos(minusX, soundCy);
+    this.creatorSoundPlus.setSize(30).setPos(plusX, soundCy);
+  }
+
+  stepCreatorField(field, dir) {
+    const c = this.creator;
+    if (!c || !field) return;
+    const dec = field.decimals ?? 0;
+    const mult = Math.pow(10, dec);
+    let v = c[field.key] + dir * field.step;
+    v = Math.max(field.min, Math.min(field.max, v));
+    c[field.key] = Math.round(v * mult) / mult;
+    this.refreshCreator();
+    haptic('tick');
+  }
+
+  setCreatorShape(shape) {
+    const c = this.creator;
+    if (!c || !CUSTOM_SHAPES[shape]) return;
+    c.shape = shape;
+    const s = CUSTOM_SHAPES[shape];
+    c.size = Math.max(s.size.min, Math.min(s.size.max, s.defaultSize));
+    this.refreshCreator();
+    haptic('tick');
+  }
+
+  setCreatorColor(i) {
+    const c = this.creator;
+    if (!c || CUSTOM_COLORS[i] === undefined) return;
+    c.color = CUSTOM_COLORS[i];
+    this.refreshCreator();
+    haptic('tick');
+  }
+
+  cycleCreatorSound(dir) {
+    const c = this.creator;
+    if (!c) return;
+    const idx = CUSTOM_SOUNDS.findIndex((s) => s.id === c.sound);
+    const next = (idx + dir + CUSTOM_SOUNDS.length) % CUSTOM_SOUNDS.length;
+    c.sound = CUSTOM_SOUNDS[next].id;
+    this.refreshCreator();
+    haptic('tick');
+  }
+
+  saveCreator() {
+    const c = this.creator;
+    if (!c) return;
+    if (this.nameInput) c.name = this.nameInput.value;
+    this.pushUndo();
+    const def = makeCustomDef(c);
+    this.layout.customBlocks.push(def);
+    this.closeCreator();
+    this.mode = 'place';
+    this.paletteKind = 'c:' + def.id;
+    this.refresh();
+    this.toastMsg(`Saved "${def.name}" — tap the table to place it`);
+    haptic('impact');
+  }
+
   // ---------- layout ----------
 
   onResize(gameSize) {
@@ -253,20 +641,21 @@ export class MakerScene extends Phaser.Scene {
     const lay = computeLayout(w, h);
     this.lay = lay;
 
-    const strip = COARSE ? 92 : 62;
+    const strip = COARSE ? 114 : 104;
     const top = lay.hud.y + BAR_H;
     const area = { x: 0, y: top, w, h: Math.max(140, h - top - strip) };
     this.area = area;
     this.stripH = strip;
-    this.zoom = Math.min(area.w / 540, area.h / 960);
+    this.zoom = lay.landscape ? Math.min(area.w / 960, area.h / 540) : Math.min(area.w / 540, area.h / 960);
 
     this.tableRoot.setPosition(area.x + area.w / 2, area.y + area.h / 2);
     this.tableRoot.setScale(this.zoom);
-    this.tableRoot.setRotation(0);
+    this.tableRoot.setRotation(lay.rotation);
 
     this.layoutBars(lay, area, strip);
     this.drawGrid();
     this.refresh();
+    if (this.creator) this.layoutCreator();
   }
 
   layoutBars(lay, area, strip) {
@@ -283,7 +672,10 @@ export class MakerScene extends Phaser.Scene {
     g.fillStyle(0xff3fb4, 0.9);
     g.fillRect(w / 2, barTop + BAR_H - 2, w / 2, 2);
 
-    const btns = [this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear, this.btnSave, this.btnPlay];
+    const btns = [
+      this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear,
+      this.btnSave, this.btnRotate, this.btnTables, this.btnPlay
+    ];
     const pad = 8;
     const bw = Math.min(42, (w - pad * 2) / btns.length - pad);
     const gap = btns.length > 1 ? (w - pad * 2 - bw * btns.length) / (btns.length - 1) : 0;
@@ -299,17 +691,28 @@ export class MakerScene extends Phaser.Scene {
     sg.fillStyle(0x9a6bff, 0.8);
     sg.fillRect(0, sy, w, 2);
 
-    const n = BLOCK_KINDS.length;
-    const chipPad = 10;
-    const chipGap = 5;
-    const size = Math.min(44, (w - chipPad * 2 - chipGap * (n - 1)) / n);
+    const n = BUILTIN_KINDS.length;
+    const chipPad = 8;
+    const chipGap = 4;
+    const size = Math.min(40, (w - chipPad * 2 - chipGap * (n - 1)) / n);
     const total = size * n + chipGap * (n - 1);
-    const cy = sy + (COARSE ? strip * 0.4 : strip * 0.46);
-    BLOCK_KINDS.forEach((kind, i) => {
-      this.chips[kind].setSize(size).setPos(w / 2 - total / 2 + size / 2 + i * (size + chipGap), cy);
+    const cy1 = sy + 6 + size / 2;
+    BUILTIN_KINDS.forEach((kind, i) => {
+      this.chips[kind].setSize(size).setPos(w / 2 - total / 2 + size / 2 + i * (size + chipGap), cy1);
     });
 
-    this.hintText.setPosition(w / 2, sy + strip - 14);
+    // second row: the block creator + one chip per saved custom block
+    const items = this.customChips.length + 1;
+    const cgap = 5;
+    const csize = Math.min(34, (w - chipPad * 2 - cgap * (items - 1)) / items);
+    const ctotal = csize * items + cgap * (items - 1);
+    const cy2 = cy1 + size / 2 + 8 + csize / 2;
+    this.btnNew.setSize(csize).setPos(w / 2 - ctotal / 2 + csize / 2, cy2);
+    this.customChips.forEach((c, i) => {
+      c.chip.setSize(csize).setPos(w / 2 - ctotal / 2 + csize / 2 + (i + 1) * (csize + cgap), cy2);
+    });
+
+    this.hintText.setPosition(w / 2, sy + strip - 12);
     this.hintText.setFontSize(w < 420 ? 10 : 11);
     this.updatePalette();
   }
@@ -332,6 +735,7 @@ export class MakerScene extends Phaser.Scene {
   drawOverlay(time) {
     const g = this.overlay;
     g.clear();
+    if (this.creator) return;
     const b = this.selectedBlock();
     if (!b) return;
 
@@ -360,6 +764,8 @@ export class MakerScene extends Phaser.Scene {
 
   refresh() {
     this.rebuildBlocks();
+    this.rebuildCustomChips();
+    if (this.lay) this.layoutBars(this.lay, this.area, this.stripH);
     this.drawOverlay(this.time ? this.time.now : 0);
     this.updatePalette();
     this.updatePanel();
@@ -367,12 +773,22 @@ export class MakerScene extends Phaser.Scene {
   }
 
   updatePalette() {
-    for (const kind of BLOCK_KINDS) {
+    for (const kind of BUILTIN_KINDS) {
       this.chips[kind].setActive(this.mode !== 'place' || this.paletteKind === kind);
       this.chips[kind].setHot(this.mode === 'place' && this.paletteKind === kind);
     }
+    for (const c of this.customChips) {
+      c.chip.setActive(this.mode !== 'place' || this.paletteKind === c.kind);
+      c.chip.setHot(this.mode === 'place' && this.paletteKind === c.kind);
+    }
     if (this.mode === 'place') {
-      this.hintText.setText(`TAP THE TABLE TO PLACE: ${BLOCK_TYPES[this.paletteKind].label}`);
+      const def = this.paletteDef(this.paletteKind);
+      const label = def
+        ? String(def.name).toUpperCase()
+        : BLOCK_TYPES[this.paletteKind]
+          ? BLOCK_TYPES[this.paletteKind].label
+          : 'BLOCK';
+      this.hintText.setText(`TAP THE TABLE TO PLACE: ${label}`);
     } else {
       this.hintText.setText(
         COARSE
@@ -380,7 +796,7 @@ export class MakerScene extends Phaser.Scene {
           : 'Drag to move · R rotate · C copy · Del remove · Ctrl+Z undo · G grid · Enter preview'
       );
     }
-    this.palette.setVisible(!this.selectedBlock());
+    this.palette.setVisible(!this.selectedBlock() && !this.creator);
   }
 
   updateBar() {
@@ -409,18 +825,18 @@ export class MakerScene extends Phaser.Scene {
     const b = this.selectedBlock();
     if (!b) {
       this.panel.setVisible(false);
-      this.palette.setVisible(true);
+      this.palette.setVisible(!this.creator);
       return;
     }
 
-    const type = BLOCK_TYPES[b.type];
     this.panel.setVisible(true);
     this.palette.setVisible(false);
-    this.panelTitle.setText(type.label);
-    this.btnRot.container.setVisible(type.rotatable);
+    this.panelTitle.setText(blockLabel(b));
+    this.btnRot.container.setVisible(isBlockRotatable(b));
 
-    const numeric = type.fields.filter((f) => f.kind === 'number');
-    const color = type.fields.find((f) => f.kind === 'color') || null;
+    const fields = blockFields(b);
+    const numeric = fields.filter((f) => f.kind === 'number');
+    const color = fields.find((f) => f.kind === 'color') || null;
 
     this.rows.forEach((row, i) => {
       const f = numeric[i] || null;
@@ -555,12 +971,28 @@ export class MakerScene extends Phaser.Scene {
 
     const kb = this.input.keyboard;
     kb.on('keydown-R', () => this.rotateSelected());
-    kb.on('keydown-C', () => this.duplicateSelected());
-    kb.on('keydown-DELETE', () => this.deleteSelected());
-    kb.on('keydown-BACKSPACE', () => this.deleteSelected());
-    kb.on('keydown-G', () => this.toggleSnap());
-    kb.on('keydown-ENTER', () => this.playTable());
+    kb.on('keydown-C', () => {
+      if (!this.creator) this.duplicateSelected();
+    });
+    kb.on('keydown-DELETE', () => {
+      if (!this.creator) this.deleteSelected();
+    });
+    kb.on('keydown-BACKSPACE', () => {
+      if (!this.creator) this.deleteSelected();
+    });
+    kb.on('keydown-G', () => {
+      if (!this.creator) this.toggleSnap();
+    });
+    kb.on('keydown-T', () => this.toggleOrientation());
+    kb.on('keydown-L', () => this.openTables());
+    kb.on('keydown-ENTER', () => {
+      if (!this.creator) this.playTable();
+    });
     kb.on('keydown-ESC', () => {
+      if (this.creator) {
+        this.closeCreator();
+        return;
+      }
       if (this.mode === 'place') {
         this.mode = 'move';
         this.updatePalette();
@@ -582,7 +1014,21 @@ export class MakerScene extends Phaser.Scene {
     const dx = px - cx;
     const dy = py - cy;
     const s = this.tableRoot.scaleX;
-    return { x: dx / s + 270, y: dy / s + 480 };
+    const rot = this.tableRoot.rotation || 0;
+    const c = Math.cos(rot);
+    const sn = Math.sin(rot);
+    const lx = (dx * c + dy * sn) / s;
+    const ly = (-dx * sn + dy * c) / s;
+    return { x: lx + 270, y: ly + 480 };
+  }
+
+  toggleOrientation() {
+    if (this.creator) return;
+    const horizontal = !!(this.lay && this.lay.landscape);
+    setOrientation(horizontal ? 'v' : 'h');
+    this.onResize(this.scale.gameSize);
+    this.toastMsg(horizontal ? 'Table turned vertical' : 'Table turned horizontal');
+    haptic('tick');
   }
 
   inTable(pt) {
@@ -605,6 +1051,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   onPointerDown(pointer) {
+    if (this.creator) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
     if (!this.inTable(pt)) return;
 
@@ -724,8 +1171,13 @@ export class MakerScene extends Phaser.Scene {
   }
 
   addBlock(kind, p) {
-    const count = this.layout.blocks.filter((b) => b.type === kind).length;
-    this.layout.blocks.push(makeBlock(kind, p.x, p.y, count));
+    const def = this.paletteDef(kind);
+    if (def) {
+      this.layout.blocks.push(makeCustomBlock(def, p.x, p.y));
+    } else {
+      const count = this.layout.blocks.filter((b) => b.type === kind).length;
+      this.layout.blocks.push(makeBlock(kind, p.x, p.y, count));
+    }
     this.selected = this.layout.blocks.length - 1;
     haptic('tick');
   }
@@ -744,12 +1196,13 @@ export class MakerScene extends Phaser.Scene {
   }
 
   rotateSelected() {
+    if (this.creator) return;
     const b = this.selectedBlock();
     if (!b) {
       this.toastMsg('Select a block first');
       return;
     }
-    if (!BLOCK_TYPES[b.type].rotatable) {
+    if (!isBlockRotatable(b)) {
       this.toastMsg('This block does not rotate');
       return;
     }
@@ -810,11 +1263,19 @@ export class MakerScene extends Phaser.Scene {
   saveTable() {
     setDraft(this.layout);
     const res = saveActiveLayout(this.layout);
-    if (res.ok && res.bgSaved) this.toastMsg('Saved — this is now the active table');
-    else if (res.ok) this.toastMsg('Table saved, but the photo is too large to store');
+    const name = getActiveTableName();
+    if (res.ok && res.bgSaved) this.toastMsg(`Saved to "${name}" — this is now the active table`);
+    else if (res.ok) this.toastMsg(`Saved to "${name}", but the photo is too large to store`);
     else this.toastMsg('Could not save on this device');
     if (res.ok) haptic('impact');
     this.updateBar();
+  }
+
+  openTables() {
+    if (this.creator) return;
+    setDraft(this.layout);
+    haptic('tick');
+    this.scene.start('Tables');
   }
 
   // ---------- background photo ----------
