@@ -1,6 +1,6 @@
 [package]
 name = "pinball-maker"
-version = "0.2.0"
+version = "0.2.1"
 description = "Pinball Maker desktop app"
 edition = "2021"
 

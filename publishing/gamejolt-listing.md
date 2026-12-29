@@ -9,7 +9,7 @@ Build neon HD pinball tables and play them — full block library, custom blocks
 ## Full description
 Pinball Maker is a neon-lit HD pinball game and table builder in one.
 
-**Play** a full-featured pinball table: launch the steel ball with the plunger, work the glowing flippers, and rack up points off flashing bumpers, slingshots, drop targets, spinners, rollover lanes and rails with loops. You get three balls, a live score HUD, pause, and a Game Over screen with an instant Restart. Play vertically or rotate the table for horizontal play, with a built-in on-screen joystick, flipper buttons and keyboard controls.
+**Play** a full-featured pinball table: launch the steel ball with the plunger, work the glowing flippers, and rack up points off flashing bumpers, slingshots, drop targets, spinners, rollover lanes and rails with loops. Each table is two screens high with a camera that follows the ball (looking slightly ahead of it) as it travels the playfield. You get three balls, a live score HUD, pause, and a Game Over screen with an instant Restart. Play vertically or rotate the table for horizontal play, with the built-in joystick, on-screen buttons, keyboard controls and gamepad support (LT / RT flippers, A launch, Y tilt).
 
 **Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, rails builder with loops and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, set a PNG or JPG background photo, and hit Play to preview instantly.
 
@@ -22,6 +22,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 **Controls**
 - Flippers: `←` / `→`, `A` / `D`, the on-screen buttons, or push the joystick left / right
 - Plunger: hold and release `Space` or push the joystick up
+- Controller: LT = left flipper, RT = right flipper, A = launch ball, Y = tilt
 - Table Maker: `M`
 - Rotate table (vertical / horizontal): `T`
 - Tables screen: `L`
@@ -35,7 +36,8 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Custom block creator with its own palette
 - Ramp builder and rails builder with loop-the-loops
 - Up to 5 saved tables with thumbnail previews
-- Vertical or horizontal play with joystick and touch controls
+- Two-screens-high tables with a ball-following camera
+- Vertical or horizontal play with joystick, touch and gamepad controls
 - Upload a PNG or JPG as the table background
 - Responsive portrait / landscape layout
 - Runs in the browser and as a Windows desktop app
@@ -47,5 +49,5 @@ pinball, table builder, arcade, physics, neon, maker, creative, 2D, game, game m
 Arcade / Game Maker
 
 ## Controls
-- Play: Left / Right arrows, A / D, on-screen buttons or joystick for flippers; Space or joystick up for the plunger; T rotates the table; P pause; R restart
+- Play: Left / Right arrows, A / D, on-screen buttons or joystick for flippers; Space or joystick up for the plunger; controller LT / RT for flippers, A launches the ball, Y tilts the table; T rotates the table; P pause; R restart
 - Maker: M opens the Table Maker; L opens the Tables screen; tap palette blocks and tap the table to place, drag to move, tap a piece for settings, use the top bar for undo, grid snap, background photo, save, tables and play
