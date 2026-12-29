@@ -1,4 +1,4 @@
-name: Release builds (Windows exe + browser) and GitHub Pages
+name: Release builds (Windows exe + browser) and GameJolt artwork
 
 on:
   push:
@@ -7,8 +7,6 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 jobs:
   build-windows:
@@ -111,32 +109,6 @@ jobs:
             gh release create "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip --target "$GITHUB_SHA" --title "Pinball Maker ${tag}" --notes "Pinball Maker ${version}: a neon HD pinball game and table maker — play the built-in table, build your own with bumpers and slingshots, set a PNG/JPG background, save it, and preview instantly. Windows desktop app and HTML5 browser build."
           fi
 
-  pages:
-    runs-on: ubuntu-latest
-    needs: build-windows
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Stage the browser app
-        run: |
-          set -e
-          mkdir -p _site
-          cp -r index.html game.json src styles vendor assets _site/
-
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-      - id: deployment
-        uses: actions/deploy-pages@v4
-
   artwork:
     runs-on: ubuntu-latest
     steps:
@@ -164,3 +136,20 @@ jobs:
           name: Pinball-Maker-GameJolt-Artwork
           path: art-out/
           if-no-files-found: error
+
+      - name: Publish artwork on the artwork branch
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan artwork
+          git rm -rf --cached . > /dev/null 2>&1 || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name art-out -exec rm -rf {} +
+          cp art-out/* .
+          rm -rf art-out
+          printf 'GameJolt artwork for Pinball Maker, rendered from main.\n' > README.md
+          git add -A
+          git commit -m "GameJolt artwork from ${GITHUB_SHA}"
+          git push --force origin artwork

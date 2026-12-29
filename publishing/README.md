@@ -16,14 +16,19 @@ and to ship it as a browser game and a Windows desktop `.exe`.
 The game is zero-build plain HTML/CSS/ES modules. The whole game is the
 repository root minus build-only folders.
 
-1. Zip the contents of the repository (or run
-   `tools/package-browser.sh` from the repo root) so the archive has
-   `index.html` at its top level, plus `assets/`, `src/`, `styles/`, `vendor/`.
-2. In GameJolt, open your game -> **Edit game** -> **Builds** ->
-   **Upload build** -> choose **HTML5 / WebGL**.
-3. Upload the zip. Set the game's **Width** and **Height** to `800` x `1200`
-   (portrait) or choose "responsive" if offered.
-4. Save, then test in the GameJolt browser embed.
+1. Download `Pinball-Maker-HTML5.zip` from the GitHub release (or the `dist`
+   branch). Its root has `index.html` plus `assets/`, `src/`, `styles/`,
+   `vendor/` and `game.json`.
+2. In GameJolt, open your game -> **Packages** -> your package ->
+   **New Release** -> **Upload Browser Build** -> choose the zip.
+3. Upload `Pinball-Maker-Windows.exe` under **Upload Downloadable Build** in
+   the same release, so browser and Windows ship together.
+4. Publish the release.
+
+Direct download links (from the `dist` branch, served with CORS):
+
+- `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/dist/Pinball-Maker-HTML5.zip`
+- `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/dist/Pinball-Maker-Windows.exe`
 
 ## 2. Windows `.exe`
 
