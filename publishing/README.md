@@ -60,6 +60,7 @@ screenshots) and are published on the `artwork` branch, so these URLs
 download directly:
 
 - Title picture / thumbnail (1280×720): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/thumbnail-1280x720.png`
+- GameJolt header (2000×500): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/header-2000x500.png`
 - Header banner (1600×600): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/banner-1600x600.png`
 - Cover (1260×1000): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/cover-1260x1000.png`
 - App icon (1024×1024): `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/artwork/icon-1024.png`
@@ -68,8 +69,8 @@ download directly:
   `screenshot-creator-desktop.jpg`, `screenshot-tables-desktop.jpg` on the
   same branch.
 
-Upload the thumbnail as the game **Thumbnail** (title picture), the banner as
-the game **Header**, and the screenshots in the **Media** gallery.
+Upload the thumbnail as the game **Thumbnail** (title picture), the 2000×500
+header as the game **Header**, and the screenshots in the **Media** gallery.
 
 ## 4. Listing copy
 

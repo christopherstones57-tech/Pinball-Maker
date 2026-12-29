@@ -122,6 +122,7 @@ jobs:
           mkdir -p art-out
           rsvg-convert -w 1280 -h 720 publishing/artwork/thumbnail.svg -o art-out/thumbnail-1280x720.png
           rsvg-convert -w 1600 -h 600 publishing/artwork/banner.svg -o art-out/banner-1600x600.png
+          rsvg-convert -w 2000 -h 500 publishing/artwork/header.svg -o art-out/header-2000x500.png
           rsvg-convert -w 1260 -h 1000 publishing/artwork/cover.svg -o art-out/cover-1260x1000.png
           cp assets/icon.png art-out/icon-1024.png
           cp publishing/artwork/screenshot-*.jpg art-out/
