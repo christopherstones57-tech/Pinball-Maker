@@ -13,7 +13,7 @@ Pinball Maker is a neon-lit HD pinball game and table builder in one.
 
 **Look and sound** are generated in code: 3D-styled glowing bumpers, flippers and cabinet with bloom, reflections and animated light shows, a one-way gate at the top of the plunger lane, an animated pixel scoreboard (bumpers firing, combo meter, lit lanes, multiball indicator, pixel equalizer), eight selectable pinballs with their own looks and physics (steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow), a table angle from 3° to 10° that changes how fast the ball plays, and synthesized sound effects for every block and event with editable per-block pitch, waveform, decay, sweep and noise plus master volume and mute.
 
-**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, zoom from 100% to 500% with the on-screen zoom dock, pinch or mouse wheel and drag to pan for accurate placing, pick a built-in backdrop (Stonkies Pinball or Neon Pinball) or import your own PNG/JPG background or animated GIF, keep every imported picture in My Backgrounds so any table can reuse it, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, and hit Play to preview instantly.
+**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, zoom from 100% to 500% with the on-screen zoom dock, pinch or mouse wheel and drag to pan for accurate placing, pick a built-in backdrop (Stonkies Pinball or Neon Pinball) or import your own PNG/JPG background, add animated GIFs and other pictures as picture layers that keep moving and can be placed, resized and rotated, keep every imported background in My Backgrounds so any table can reuse it, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, and hit Play to preview instantly.
 
 **Design custom blocks** in the block creator: pick a shape (bumper, target, wall, spinner or light), colour, glow, size, bounce, point value and sound, name it, and save it to your custom palette beside the built-ins.
 
@@ -40,7 +40,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Fifteen original synthesized music tracks, from happy hardcore to thrash metal, selectable in the audio panel, plus an imported WAV / MP3 / OGG / MP4 audio track option
 - Share and import tables as compact text codes or JSON files, recreating every block, custom block, colour, angle, mission, background and picture layer in a free slot
 - Spinners respond to any ball contact, with rim hits spinning faster and scoring more
-- Import a PNG, JPG or animated GIF as the table background (GIFs keep moving in the Maker and in play)
+- Import a PNG, JPG or animated GIF as a picture layer that keeps moving in the Maker and in play, on top of a PNG/JPG background
 - Swinging magnet crane that lifts, carries and drops the ball, plus big, mini and star drop targets
 - Creator-made missions (up to five per table) that award the jackpot when all are complete
 - HD neon 3D-styled art rendered in code, no external assets required
@@ -61,7 +61,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - One-way lane gate that stops the ball falling back to the plunger
 - Transparent empty-table PNG template export for drawing custom backgrounds
 - Vertical or horizontal play with joystick, touch and gamepad controls
-- Import a PNG, JPG or animated GIF as the table background, keep it in a reusable background library, pick from two built-in backdrops (Stonkies Pinball and Neon Pinball), plus add your own pictures on top of the background and place, resize and rotate them
+- Import a PNG or JPG as the table background, keep it in a reusable background library, pick from two built-in backdrops (Stonkies Pinball and Neon Pinball), plus add your own still or animated GIF pictures on top of the background and place, resize and rotate them
 - Responsive portrait / landscape layout
 - Runs in the browser and as a Windows desktop app
 

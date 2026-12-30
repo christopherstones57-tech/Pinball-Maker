@@ -1,9 +1,15 @@
 // Imported background pictures (decals): users add their own images on top of
 // the table background and place, size and rotate them in the Table Maker.
+// Animated GIFs stay animated pictures: their frames are decoded in code
+// (gif.js) and played back on the decal's texture, because a canvas only gets
+// the first frame of an animated <img> on iOS.
 
 import { TABLE } from './table.js';
+import { isGifDataUrl } from './backgrounds.js';
+import { loadGifAnimation } from './gif.js';
 
 export const MAX_DECALS = 10;
+export const DECAL_GIF_OPTIONS = { maxDim: 480, maxFrames: 60, maxPixels: 2800000 };
 
 function clamp(v, lo, hi, def) {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
@@ -81,10 +87,185 @@ function applyDecalTexture(scene, decal, onReady) {
   return key;
 }
 
+// ---------- animated GIF pictures ----------
+
+// Every scene with animated pictures keeps one entry per GIF, sharing the
+// decoded frames and the CanvasTexture between every copy of that picture.
+const sceneGifs = new WeakMap();
+
+function gifTextureKey(src) {
+  return `gif-${decalTextureKey(src)}`;
+}
+
+function gifMapFor(scene) {
+  let map = sceneGifs.get(scene);
+  if (map) return map;
+  map = new Map();
+  sceneGifs.set(scene, map);
+  scene.events.once('shutdown', () => {
+    map.clear();
+    if (sceneGifs.get(scene) === map) sceneGifs.delete(scene);
+  });
+  return map;
+}
+
+function paintGifEntry(entry, index) {
+  const tex = entry.texture;
+  const frame = entry.frames && entry.frames[index];
+  if (!tex || !frame) return;
+  const canvas = tex.canvas || (tex.getSourceImage && tex.getSourceImage());
+  const ctx = tex.context || (canvas && canvas.getContext('2d'));
+  if (!canvas || !ctx) return;
+  try {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(frame.canvas, 0, 0, canvas.width, canvas.height);
+    if (tex.refresh) tex.refresh();
+  } catch (e) {
+    // keep the previous frame
+  }
+}
+
+function showGifEntry(entry) {
+  for (const [img, size] of entry.images) {
+    if (!img.active) continue;
+    img.setTexture(entry.key);
+    img.setDisplaySize(size.w, size.h);
+    img.setAlpha(1);
+  }
+}
+
+// A GIF the decoder could not read still shows its first frame when the
+// browser can draw the data URL itself.
+function fallbackGifStill(scene, entry) {
+  if (entry.fallbackTried) return;
+  entry.fallbackTried = true;
+  const img = new Image();
+  img.onload = () => {
+    if (!entry.images.size) return;
+    try {
+      const max = 480;
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const k = Math.min(1, max / Math.max(iw, ih));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(iw * k));
+      canvas.height = Math.max(1, Math.round(ih * k));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      let tex = scene.textures.exists(entry.key) ? scene.textures.get(entry.key) : null;
+      if (tex) scene.textures.remove(entry.key);
+      tex = scene.textures.addCanvas(entry.key, canvas);
+      entry.texture = tex;
+      showGifEntry(entry);
+    } catch (e) {
+      // leave the picture hidden
+    }
+  };
+  img.src = entry.src;
+}
+
+function loadGifEntry(scene, entry) {
+  if (entry.loading || entry.frames) return;
+  entry.loading = true;
+  loadGifAnimation(entry.src, DECAL_GIF_OPTIONS)
+    .then((anim) => {
+      entry.loading = false;
+      if (!entry.images.size) return;
+      if (!anim || !anim.frames || !anim.frames.length) {
+        fallbackGifStill(scene, entry);
+        return;
+      }
+      let tex = scene.textures.exists(entry.key) ? scene.textures.get(entry.key) : null;
+      if (!tex || tex.width !== anim.frameWidth || tex.height !== anim.frameHeight) {
+        if (tex) scene.textures.remove(entry.key);
+        const canvas = document.createElement('canvas');
+        canvas.width = anim.frameWidth;
+        canvas.height = anim.frameHeight;
+        tex = scene.textures.addCanvas(entry.key, canvas);
+      }
+      entry.texture = tex;
+      entry.frames = anim.frames;
+      entry.total = anim.frames.reduce((sum, f) => sum + (f.delay || 0), 0) || 100;
+      entry.index = 0;
+      entry.elapsed = 0;
+      paintGifEntry(entry, 0);
+      showGifEntry(entry);
+    })
+    .catch(() => {
+      entry.loading = false;
+    });
+}
+
+function mountGifDecal(scene, container, decal) {
+  const key = gifTextureKey(decal.src);
+  const map = gifMapFor(scene);
+  let entry = map.get(key);
+  const img = scene.add
+    .image(decal.x, decal.y, scene.textures.exists(key) ? key : 'glow-white')
+    .setDisplaySize(decal.w, decal.h)
+    .setRotation(decal.rot || 0);
+  if (!entry) {
+    entry = {
+      key,
+      src: decal.src,
+      frames: null,
+      total: 0,
+      index: 0,
+      elapsed: 0,
+      texture: null,
+      loading: false,
+      fallbackTried: false,
+      images: new Map()
+    };
+    map.set(key, entry);
+    loadGifEntry(scene, entry);
+  } else if (entry.texture) {
+    img.setTexture(key).setDisplaySize(decal.w, decal.h);
+  }
+  if (!entry.texture) img.setAlpha(0.001);
+  entry.images.set(img, { w: decal.w, h: decal.h });
+  img.once('destroy', () => {
+    entry.images.delete(img);
+    if (!entry.images.size && map.get(key) === entry) map.delete(key);
+  });
+  container.add(img);
+  return { decal, img };
+}
+
+// Advance the animated pictures of a scene; each scene calls this from its
+// own update loop with the frame's delta in milliseconds.
+export function updateDecalAnimations(scene, delta) {
+  const map = sceneGifs.get(scene);
+  if (!map || !map.size) return;
+  const dt = Math.max(0, Math.min(250, typeof delta === 'number' && delta > 0 ? delta : 16));
+  for (const entry of map.values()) {
+    if (!entry.frames || entry.frames.length < 2 || !entry.texture) continue;
+    if (!entry.images.size) continue;
+    entry.elapsed += dt;
+    if (entry.elapsed >= entry.total) entry.elapsed %= entry.total;
+    let acc = 0;
+    let index = entry.frames.length - 1;
+    for (let i = 0; i < entry.frames.length; i++) {
+      acc += entry.frames[i].delay || 0;
+      if (entry.elapsed < acc) {
+        index = i;
+        break;
+      }
+    }
+    if (index !== entry.index) {
+      entry.index = index;
+      paintGifEntry(entry, index);
+    }
+  }
+}
+
 // Add images for every decal to a scene container, under the blocks.
 export function mountDecals(scene, container, decals) {
   const items = [];
   for (const d of normalizeDecals(decals)) {
+    if (isGifDataUrl(d.src)) {
+      items.push(mountGifDecal(scene, container, d));
+      continue;
+    }
     const key = decalTextureKey(d.src);
     const ready = scene.textures.exists(key);
     const img = scene.add

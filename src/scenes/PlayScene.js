@@ -28,7 +28,7 @@ import {
   importCustomMusic
 } from '../music.js';
 import { missionLabel, normalizeMissions, JACKPOT_BONUS } from '../missions.js';
-import { mountDecals } from '../decals.js';
+import { mountDecals, updateDecalAnimations } from '../decals.js';
 import { BlockView } from '../blockview.js';
 import { Hud } from '../hud.js';
 import { registerIcons } from '../icons.js';
@@ -1867,6 +1867,7 @@ export class PlayScene extends Phaser.Scene {
 
   update(time, delta) {
     const dt = Math.min(delta, 50) / 1000;
+    updateDecalAnimations(this, delta);
     if (this.hud) this.hud.update(time, dt);
 
     if (this.audioPanelOpen) {

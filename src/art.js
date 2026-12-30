@@ -4,6 +4,7 @@
 import { TABLE, WALL_DEFS, LANE_GATE } from './table.js';
 import { normalizeTableColors, colorHex, lightenColor } from './palette.js';
 import { isBuiltinBg, isGifDataUrl, resolveBgImage } from './backgrounds.js';
+import { loadGifAnimation } from './gif.js';
 
 function canvasOf(scene, key, w, h, draw) {
   if (scene.textures.exists(key)) return;
@@ -848,20 +849,21 @@ function tableBgKey(bg, theme) {
   return `${backdropKeyFor(theme)}-custom-${bg.length}-${h}`;
 }
 
-// Animated GIF backgrounds: a hidden DOM image (so the browser advances the
-// GIF's frames) is sampled into a CanvasTexture at a modest rate and refreshed.
-// Static overlays are baked once, keeping each frame to two canvas blits.
+// Animated GIF backgrounds: the GIF's frames are decoded in code (gif.js)
+// because a canvas only gets the first frame of an animated <img> on iOS, and
+// painted onto a CanvasTexture on their own delays. The dark veil and static
+// neon frame are composed once, so each frame is two canvas blits.
 const GIF_BG_W = 360;
 const GIF_BG_H = 1280;
-const GIF_FRAME_MS = 80;
+const GIF_BG_OPTIONS = { maxDim: 960, maxFrames: 48, maxPixels: 6000000 };
 const animatedBackdrops = new Map();
 const sceneAnimatedBg = new WeakMap();
 
 function stopAnimatedBackdrop(key) {
   const entry = animatedBackdrops.get(key);
   if (!entry) return;
-  if (entry.timer) clearInterval(entry.timer);
-  if (entry.host && entry.host.parentNode) entry.host.parentNode.removeChild(entry.host);
+  entry.stopped = true;
+  if (entry.timer) clearTimeout(entry.timer);
   animatedBackdrops.delete(key);
 }
 
@@ -894,10 +896,9 @@ function applyGifBackdrop(scene, key, src, theme, baseKey, onReady) {
     key,
     baseKey,
     ready: false,
+    stopped: false,
     callbacks: onReady ? [onReady] : [],
     timer: null,
-    host: null,
-    img: null,
     texture: null
   };
   animatedBackdrops.set(key, entry);
@@ -905,17 +906,6 @@ function applyGifBackdrop(scene, key, src, theme, baseKey, onReady) {
   scene.events.once('shutdown', () => {
     if (animatedBackdrops.get(key) === entry) stopAnimatedBackdrop(key);
   });
-
-  const host = document.createElement('div');
-  host.style.cssText =
-    'position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:0.01;pointer-events:none;z-index:2;';
-  const img = document.createElement('img');
-  img.alt = '';
-  img.style.cssText = 'width:2px;height:2px;display:block;';
-  host.appendChild(img);
-  document.body.appendChild(host);
-  entry.host = host;
-  entry.img = img;
 
   const fail = () => {
     if (animatedBackdrops.get(key) !== entry) return;
@@ -926,68 +916,80 @@ function applyGifBackdrop(scene, key, src, theme, baseKey, onReady) {
     for (const cb of callbacks) cb(fallback);
   };
 
-  img.onload = () => {
-    if (animatedBackdrops.get(key) !== entry) return;
-    try {
-      const sx = GIF_BG_W / TABLE.W;
-      const sy = GIF_BG_H / TABLE.H;
-      const canvas = document.createElement('canvas');
-      canvas.width = GIF_BG_W;
-      canvas.height = GIF_BG_H;
-      const ctx = canvas.getContext('2d');
+  loadGifAnimation(src, GIF_BG_OPTIONS)
+    .then((anim) => {
+      if (entry.stopped || animatedBackdrops.get(key) !== entry) return;
+      if (!anim || !anim.frames || !anim.frames.length) {
+        fail();
+        return;
+      }
+      try {
+        const sx = GIF_BG_W / TABLE.W;
+        const sy = GIF_BG_H / TABLE.H;
+        const canvas = document.createElement('canvas');
+        canvas.width = GIF_BG_W;
+        canvas.height = GIF_BG_H;
+        const ctx = canvas.getContext('2d');
 
-      // Pre-compose the dark veil and static neon frame once.
-      const overlay = document.createElement('canvas');
-      overlay.width = GIF_BG_W;
-      overlay.height = GIF_BG_H;
-      const octx = overlay.getContext('2d');
-      octx.setTransform(sx, 0, 0, sy, 0, 0);
-      octx.fillStyle = 'rgba(8,6,32,0.40)';
-      octx.fillRect(0, 0, TABLE.W, TABLE.H);
-      const veil = octx.createLinearGradient(0, 0, 0, TABLE.H);
-      veil.addColorStop(0, 'rgba(6,8,30,0.60)');
-      veil.addColorStop(0.3, 'rgba(6,8,30,0.10)');
-      veil.addColorStop(0.72, 'rgba(6,8,30,0.14)');
-      veil.addColorStop(1, 'rgba(6,8,30,0.68)');
-      octx.fillStyle = veil;
-      octx.fillRect(0, 0, TABLE.W, TABLE.H);
-      drawBackdropOverlay(octx, theme);
+        // Pre-compose the dark veil and static neon frame once.
+        const overlay = document.createElement('canvas');
+        overlay.width = GIF_BG_W;
+        overlay.height = GIF_BG_H;
+        const octx = overlay.getContext('2d');
+        octx.setTransform(sx, 0, 0, sy, 0, 0);
+        octx.fillStyle = 'rgba(8,6,32,0.40)';
+        octx.fillRect(0, 0, TABLE.W, TABLE.H);
+        const veil = octx.createLinearGradient(0, 0, 0, TABLE.H);
+        veil.addColorStop(0, 'rgba(6,8,30,0.60)');
+        veil.addColorStop(0.3, 'rgba(6,8,30,0.10)');
+        veil.addColorStop(0.72, 'rgba(6,8,30,0.14)');
+        veil.addColorStop(1, 'rgba(6,8,30,0.68)');
+        octx.fillStyle = veil;
+        octx.fillRect(0, 0, TABLE.W, TABLE.H);
+        drawBackdropOverlay(octx, theme);
 
-      if (scene.textures.exists(key)) scene.textures.remove(key);
-      const tex = scene.textures.addCanvas(key, canvas);
-      entry.texture = tex || scene.textures.get(key);
+        if (scene.textures.exists(key)) scene.textures.remove(key);
+        const tex = scene.textures.addCanvas(key, canvas);
+        entry.texture = tex || scene.textures.get(key);
 
-      const iw = img.naturalWidth || img.width || 1;
-      const ih = img.naturalHeight || img.height || 1;
-      const k = Math.max(TABLE.W / iw, TABLE.H / ih);
-      const dw = iw * k;
-      const dh = ih * k;
-      const dx = (TABLE.W - dw) / 2;
-      const dy = (TABLE.H - dh) / 2;
-      const drawFrame = () => {
-        try {
-          ctx.setTransform(sx, 0, 0, sy, 0, 0);
-          ctx.fillStyle = '#04051a';
-          ctx.fillRect(0, 0, TABLE.W, TABLE.H);
-          ctx.drawImage(img, dx, dy, dw, dh);
-          ctx.drawImage(overlay, 0, 0, TABLE.W, TABLE.H);
-          if (entry.texture && entry.texture.refresh) entry.texture.refresh();
-        } catch (e) {
-          // keep the previous frame
-        }
-      };
-      drawFrame();
-      entry.ready = true;
-      entry.timer = setInterval(drawFrame, GIF_FRAME_MS);
-      const callbacks = entry.callbacks.slice();
-      entry.callbacks.length = 0;
-      for (const cb of callbacks) cb(key);
-    } catch (e) {
-      fail();
-    }
-  };
-  img.onerror = fail;
-  img.src = src;
+        const fw = anim.frameWidth || 1;
+        const fh = anim.frameHeight || 1;
+        const k = Math.max(TABLE.W / fw, TABLE.H / fh);
+        const dw = fw * k;
+        const dh = fh * k;
+        const dx = (TABLE.W - dw) / 2;
+        const dy = (TABLE.H - dh) / 2;
+        const frames = anim.frames;
+        const drawFrame = (index) => {
+          try {
+            ctx.setTransform(sx, 0, 0, sy, 0, 0);
+            ctx.fillStyle = '#04051a';
+            ctx.fillRect(0, 0, TABLE.W, TABLE.H);
+            ctx.drawImage(frames[index].canvas, dx, dy, dw, dh);
+            ctx.drawImage(overlay, 0, 0, TABLE.W, TABLE.H);
+            if (entry.texture && entry.texture.refresh) entry.texture.refresh();
+          } catch (e) {
+            // keep the previous frame
+          }
+        };
+        let index = 0;
+        const step = () => {
+          if (entry.stopped || animatedBackdrops.get(key) !== entry) return;
+          index = (index + 1) % frames.length;
+          drawFrame(index);
+          entry.timer = setTimeout(step, Math.max(20, frames[index].delay || 60));
+        };
+        drawFrame(0);
+        entry.ready = true;
+        if (frames.length > 1) entry.timer = setTimeout(step, Math.max(20, frames[0].delay || 60));
+        const callbacks = entry.callbacks.slice();
+        entry.callbacks.length = 0;
+        for (const cb of callbacks) cb(key);
+      } catch (e) {
+        fail();
+      }
+    })
+    .catch(() => fail());
   return baseKey;
 }
 

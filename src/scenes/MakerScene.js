@@ -20,7 +20,9 @@ import {
   BUILTIN_BACKGROUNDS,
   MAX_LIBRARY_BACKGROUNDS,
   MAX_GIF_BYTES,
+  MAX_GIF_CHARS,
   isGifDataUrl,
+  resolveBgImage,
   addLibraryBackground,
   getLibraryBackground,
   listLibraryBackgrounds,
@@ -62,7 +64,16 @@ import {
 import { makeBlockTextures } from '../blockart.js';
 import { BlockView } from '../blockview.js';
 import { sfxFields, sfxWaves, getSfx, ensureSfx, playSynth, unlockAudio } from '../sfx.js';
-import { MAX_DECALS, newDecalId, normalizeDecals, decalContains, mountDecals } from '../decals.js';
+import {
+  MAX_DECALS,
+  DECAL_GIF_OPTIONS,
+  newDecalId,
+  normalizeDecals,
+  decalContains,
+  mountDecals,
+  updateDecalAnimations
+} from '../decals.js';
+import { loadGifAnimation } from '../gif.js';
 import {
   MISSION_KINDS,
   MAX_MISSIONS,
@@ -81,6 +92,17 @@ const ZOOM_STEP = 1.5;
 const ZOOM_DOCK_H = 62;
 const TAP_SLOP = 8;
 
+// Default table size for a newly imported picture, keeping its aspect ratio.
+function decalFitSize(iw, ih) {
+  let w = 160;
+  let h = Math.round((w * ih) / iw);
+  if (h > 320) {
+    h = 320;
+    w = Math.max(24, Math.round((h * iw) / ih));
+  }
+  return { w, h };
+}
+
 export class MakerScene extends Phaser.Scene {
   constructor() {
     super('Maker');
@@ -92,6 +114,8 @@ export class MakerScene extends Phaser.Scene {
     this.layout.missions = normalizeMissions(this.layout.missions);
     this.layout.decals = normalizeDecals(this.layout.decals);
     if (typeof this.layout.angle !== 'number') this.layout.angle = TABLE_ANGLE.default;
+    this.gifBgMigrated = false;
+    this.migrateGifBackground();
     this.undoStack = [];
     this.selected = null; // index into layout.blocks
     this.mode = 'move'; // 'move' | 'place'
@@ -174,6 +198,9 @@ export class MakerScene extends Phaser.Scene {
     });
 
     this.onResize(this.scale.gameSize);
+    if (this.gifBgMigrated) {
+      this.toastMsg('GIF background is now an animated picture — drag or resize it, then Save');
+    }
   }
 
   // ---------- world ----------
@@ -1719,7 +1746,7 @@ export class MakerScene extends Phaser.Scene {
     if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/png,image/jpeg,image/jpg';
+    input.accept = 'image/png,image/jpeg,image/jpg,image/gif,.gif';
     input.style.position = 'fixed';
     input.style.left = '-9999px';
     input.style.top = '0';
@@ -1728,21 +1755,85 @@ export class MakerScene extends Phaser.Scene {
       const file = input.files && input.files[0];
       input.remove();
       if (!file) return;
-      if (!/^image\/(png|jpe?g)$/i.test(file.type)) {
-        this.toastMsg('Please choose a PNG or JPG image');
+      const isGif = /gif/i.test(file.type || '') || /\.gif$/i.test(file.name || '');
+      if (!isGif && !/^image\/(png|jpe?g)$/i.test(file.type)) {
+        this.toastMsg('Please choose a PNG, JPG or GIF image');
+        return;
+      }
+      if (isGif && file.size > MAX_GIF_BYTES) {
+        this.toastMsg(`GIF is too large — choose one under ${Math.round(MAX_GIF_BYTES / 1024)} KB`);
         return;
       }
       const reader = new FileReader();
       reader.onerror = () => this.toastMsg('Could not read that file');
       reader.onload = () => {
+        const raw = String(reader.result || '');
+        if (isGif || isGifDataUrl(raw)) {
+          this.addGifDecal(raw);
+          return;
+        }
         const img = new Image();
         img.onerror = () => this.toastMsg('Could not read that image');
         img.onload = () => this.addDecalFromImage(img, file.type);
-        img.src = reader.result;
+        img.src = raw;
       };
       reader.readAsDataURL(file);
     });
     input.click();
+  }
+
+  // Imported GIFs become animated picture layers: the original GIF data stays
+  // in the layout and its frames are played back on the picture.
+  addGifDecal(src) {
+    if (!isGifDataUrl(src) || src.length > MAX_GIF_CHARS) {
+      this.toastMsg('Could not use that GIF');
+      return;
+    }
+    if (!Array.isArray(this.layout.decals)) this.layout.decals = [];
+    if (this.layout.decals.length >= MAX_DECALS) {
+      this.toastMsg(`Picture limit reached (${MAX_DECALS})`);
+      return;
+    }
+    loadGifAnimation(src, DECAL_GIF_OPTIONS)
+      .then((anim) => {
+        if (!this.sys || !this.sys.isActive()) return;
+        if (!anim || !anim.width || !anim.height) {
+          this.toastMsg('Could not read that GIF');
+          return;
+        }
+        this.placeGifDecal(src, anim.width, anim.height);
+      })
+      .catch(() => {
+        if (this.sys && this.sys.isActive()) this.toastMsg('Could not read that GIF');
+      });
+  }
+
+  placeGifDecal(src, iw, ih) {
+    if (!Array.isArray(this.layout.decals)) this.layout.decals = [];
+    if (this.layout.decals.length >= MAX_DECALS) {
+      this.toastMsg(`Picture limit reached (${MAX_DECALS})`);
+      return;
+    }
+    const size = decalFitSize(iw, ih);
+    const decal = {
+      id: newDecalId(),
+      src,
+      x: TABLE.W / 2,
+      y: TABLE.H / 2,
+      w: size.w,
+      h: size.h,
+      rot: 0
+    };
+    this.pushUndo();
+    this.layout.decals.push(decal);
+    this.selected = null;
+    this.selectedDecal = decal.id;
+    this.mode = 'move';
+    setDraft(this.layout);
+    if (this.bgOpen) this.closeBgPanel();
+    this.refresh();
+    this.toastMsg('Animated picture added — drag it to place it');
+    haptic('tick');
   }
 
   addDecalFromImage(img, mime) {
@@ -1772,19 +1863,14 @@ export class MakerScene extends Phaser.Scene {
       this.toastMsg('Could not use that image');
       return;
     }
-    let w = 160;
-    let h = Math.round((w * img.height) / img.width);
-    if (h > 320) {
-      h = 320;
-      w = Math.max(24, Math.round((h * img.width) / img.height));
-    }
+    const size = decalFitSize(img.width, img.height);
     const decal = {
       id: newDecalId(),
       src: data,
       x: TABLE.W / 2,
       y: TABLE.H / 2,
-      w,
-      h,
+      w: size.w,
+      h: size.h,
       rot: 0
     };
     this.pushUndo();
@@ -3137,7 +3223,7 @@ export class MakerScene extends Phaser.Scene {
     const libCount = items.length - BUILTIN_BACKGROUNDS.length;
     const hint = libCount
       ? `TAP A BACKGROUND · MY LIBRARY ${libCount}/${MAX_LIBRARY_BACKGROUNDS}`
-      : 'IMPORT A PHOTO OR GIF TO START YOUR OWN BACKGROUND LIBRARY';
+      : 'IMPORT A PHOTO · GIFS BECOME ANIMATED PICTURES';
     this.bgHint.setText(hint).setPosition(px + 16, py + 45);
 
     const footerY = py + ph - footerH + 24;
@@ -3284,6 +3370,12 @@ export class MakerScene extends Phaser.Scene {
   }
 
   selectBackground(ref, name) {
+    const src = resolveBgImage(ref);
+    if (src && isGifDataUrl(src)) {
+      // GIFs are animated imported pictures, never a still background.
+      this.addGifDecal(src);
+      return;
+    }
     if (this.layout.bg === ref) {
       haptic('tick');
       return;
@@ -3313,6 +3405,28 @@ export class MakerScene extends Phaser.Scene {
   }
 
   // ---------- background photo ----------
+
+  // A GIF that was saved as the table background becomes an animated picture
+  // layer over the whole table, so it keeps moving instead of sitting still.
+  migrateGifBackground() {
+    const bg = this.layout.bg;
+    if (typeof bg !== 'string' || !bg) return;
+    const src = resolveBgImage(bg);
+    if (!src || !isGifDataUrl(src)) return;
+    if (this.layout.decals.length >= MAX_DECALS) return;
+    this.layout.decals.push({
+      id: newDecalId(),
+      src,
+      x: TABLE.W / 2,
+      y: TABLE.H / 2,
+      w: TABLE.W,
+      h: TABLE.H,
+      rot: 0
+    });
+    this.layout.bg = null;
+    this.gifBgMigrated = true;
+    setDraft(this.layout);
+  }
 
   // Download a transparent PNG of the empty table (fixed walls, flippers, lane
   // and gate) to draw a custom background over in an art app, then import it
@@ -3371,43 +3485,19 @@ export class MakerScene extends Phaser.Scene {
       reader.onerror = () => this.toastMsg('Could not read that file');
       reader.onload = () => {
         const raw = String(reader.result || '');
+        if (isGif || isGifDataUrl(raw)) {
+          this.addGifDecal(raw);
+          return;
+        }
         const img = new Image();
         img.onerror = () => this.toastMsg('Could not read that image');
-        img.onload = () => {
-          if (isGif || isGifDataUrl(raw)) this.setGifBackground(raw, file.name || '');
-          else this.setBackgroundFromImage(img, file.name || '');
-        };
+        img.onload = () => this.setBackgroundFromImage(img, file.name || '');
         img.src = raw;
       };
       reader.readAsDataURL(file);
     });
 
     input.click();
-  }
-
-  // Animated GIF backgrounds are kept as their original data URL so their
-  // frames keep moving when the table is played or edited.
-  setGifBackground(dataUrl, name) {
-    if (!isGifDataUrl(dataUrl) || dataUrl.length > 1200000) {
-      this.toastMsg('Could not use that GIF');
-      return;
-    }
-    this.pushUndo();
-    const added = addLibraryBackground(dataUrl, name);
-    if (added.ok) {
-      this.layout.bg = 'lib:' + added.id;
-    } else {
-      this.layout.bg = dataUrl;
-    }
-    setDraft(this.layout);
-    this.applyBg();
-    this.updateBar();
-    if (this.bgOpen) this.refreshBgPanel();
-    if (added.ok) this.toastMsg(`Added animated "${added.name}" to My Backgrounds — Save to keep it`);
-    else if (added.full) this.toastMsg(`My Backgrounds is full (${MAX_LIBRARY_BACKGROUNDS}) — GIF set on this table only`);
-    else if (added.quota) this.toastMsg('Device storage is full — GIF set on this table only');
-    else this.toastMsg('GIF set as table background — Save to keep it');
-    haptic('tick');
   }
 
   // Bake the picked photo into a playfield-sized image (cover-cropped, stored as
@@ -3486,9 +3576,10 @@ export class MakerScene extends Phaser.Scene {
     this.tweens.add({ targets: this.toast, alpha: 0, delay: 1200, duration: 400 });
   }
 
-  update(time) {
+  update(time, delta) {
     this.selectedTime = time;
     this.drawOverlay(time);
     for (const v of this.blockViews) v.update(null, time);
+    updateDecalAnimations(this, delta);
   }
 }

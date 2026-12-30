@@ -3,7 +3,8 @@
 // contained: the chosen background (built-in reference or embedded image),
 // picture layers, blocks, custom blocks, colours, angle and missions all travel
 // together. Pictures are compressed to compact imprints on the way out, while
-// animated GIF backgrounds are kept intact so they stay animated.
+// animated GIF pictures and GIF backgrounds are kept intact so they stay
+// animated.
 
 import { TABLE_ANGLE } from './table.js';
 import { migrateLayout } from './blocks.js';

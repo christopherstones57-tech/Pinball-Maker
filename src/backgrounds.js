@@ -1,11 +1,13 @@
 // Built-in table backgrounds and the player's own background library.
 // The built-in backdrops are drawn in code (art.js) so they ship with the
-// game. Pictures the player imports or draws are baked to a compact JPEG and
-// kept in this library under their own keys, so any table can pick one by
-// reference without copying the whole image into every table slot.
+// game. Photos the player imports are baked to a compact JPEG and kept in this
+// library under their own keys, so any table can pick one by reference without
+// copying the whole image into every table slot. Animated GIFs are imported as
+// animated picture layers instead (see decals.js).
 
 export const MAX_LIBRARY_BACKGROUNDS = 8;
 export const MAX_GIF_BYTES = 800 * 1024;
+export const MAX_GIF_CHARS = 1200000;
 
 export function isGifDataUrl(src) {
   return typeof src === 'string' && /^data:image\/gif[;,]/i.test(src);
