@@ -1,27 +1,29 @@
 # Pinball Maker
 
-Version 0.6.5
+Version 0.6.6
 
-A neon HD pinball game and table builder. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots and drain — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG background photo before previewing your table instantly.
+A neon HD pinball game and table builder. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots and drain — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG or animated GIF background before previewing your table instantly. Share any table as a copyable code or JSON file and import one into a free slot.
 
 Everything runs client-side with no build step: plain HTML, CSS, ES modules and a vendored Phaser 4 runtime.
 
 ## Features
 
-- **Play** — launch the steel ball with the plunger, work the left and right flippers, score on glowing bumpers, slingshots, drop targets, spinners, rollovers and rails, with three balls per game, pause, and a Game Over screen with Restart.
+- **Play** — launch the steel ball with the plunger, work the left and right flippers, score on glowing bumpers, slingshots, drop targets, spinners, rollovers and rails, with three balls per game, pause, and a Game Over screen with Restart. Complete a lit drop-target bank or land a rapid bumper combo to start a two-extra-ball multiball: live balls collide with each other, scoring doubles while more than one ball is live, and a ball is only lost when the last one drains.
 - **Start screen** — an animated attract-mode title screen for every table with flashing lights, ball selector, table angle, 1P/2P choice, high score and a big Play button.
-- **Pixel scoreboard** — a chunky LED score display with rolling, flashing digits and an animated feature strip (bumpers firing, combo meter, lane lights, multiball indicator, pixel equalizer).
+- **Pixel scoreboard** — a chunky LED score display with rolling, flashing digits and an animated feature strip (bumpers firing, combo meter, lane lights, a multiball indicator that shows how many balls are live, pixel equalizer).
 - **Neon show** — bloom, streak reflections and glass sheen on the playfield, sparks on bumper hits, a chase light show on start and jackpots, screen shake on hard hits, animated depth backdrop, and a one-way gate that stops the ball falling back to the plunger.
 - **Ball selector** — eight pinballs with their own HD looks and physics: steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow.
 - **Table angle** — set the incline from 3° to 10°; gravity and speeds scale so each angle plays differently, and the table tilts visibly in 3D-styled HD art.
 - **Game speed** — choose a speed from 1 to 5, slow to very fast, on the start screen.
-- **Music** — fifteen original synthesized tunes ranging from happy hardcore through hard dance, punk, rock and metal to thrash, each a long evolving arrangement; pick and switch them in the audio panel.
+- **Music** — fifteen original synthesized tunes ranging from happy hardcore through hard dance, punk, rock and metal to thrash, each a long evolving arrangement; pick and switch them in the audio panel, or import your own WAV, MP3, OGG or MP4 audio file as an extra track that loops while you play.
 - **Magnet crane** — a swinging crane with a magnet that lifts the ball, carries it across and drops it, plus big, mini and star drop targets.
 - **Missions** — set up to five hit-count missions per table in the Maker; finishing them all awards the jackpot.
 - **Sound effects** — every block, flipper, plunger, drain, bonus and game over is synthesized with Web Audio, with editable pitch, waveform, decay, sweep and noise per block plus master volume and mute.
 - **256-colour palette** — every block, custom block and table colour (left/right flippers, plunger, table outline and the dot-matrix scoreboard) can be picked from a 256-swatch colour grid.
 - **Table Maker** — a full block library with loop rails, uphill left/right loop ramps and left/right loop blocks, custom block creator, ramp builder, zoom from 100% to 500% with on-screen buttons, a slider, pinch or mouse wheel, drag-to-pan when zoomed in for accurate placement, drag to place and move with grid snapping, duplicate, delete, undo, clear, Save and Play (instant live preview).
-- **Photo backgrounds** — pick a built-in neon pinball or Stonkies Pinball backdrop, or a PNG/JPG from the device; imported backgrounds are cover-cropped into the playfield with a dark veil so the neon walls and ball stay readable, saved to My Backgrounds so any table can reuse them, and kept with the active table. Import more pictures with the picture button and place, resize and rotate them onto the background. Export a transparent empty-table PNG template to draw over in GIMP or another art app, then import it back as the background.
+- **Photo backgrounds** — pick a built-in neon pinball or Stonkies Pinball backdrop, or a PNG/JPG/animated GIF from the device; imported backgrounds are cover-cropped into the playfield with a dark veil so the neon walls and ball stay readable (animated GIFs keep moving in the Maker and in play), saved to My Backgrounds so any table can reuse them, and kept with the active table. Import more pictures with the picture button and place, resize and rotate them onto the background. Export a transparent empty-table PNG template to draw over in GIMP or another art app, then import it back as the background.
+- **Share and import tables** — tap the share button on any saved table to build a compact share code containing its blocks, custom blocks, colours, angle, missions, background and picture layers; copy the code or download it as a JSON file. Import a pasted code or downloaded JSON from the Tables screen to recreate the table exactly in a free slot.
+- **Spinners** — any touch of the ball spins a spinner, and rim hits spin it faster and score more.
 - **Controls** — left/right arrows or A/D (or on-screen buttons/joystick) for flippers; hold/release Space for the plunger; gamepad LT/RT flippers, A launch, Y tilt; M for the Maker; T rotate table; P/Esc pause; R restart. In the Maker, use the zoom dock, pinch or mouse wheel to zoom, drag empty table space to pan when zoomed in, and press +/− or 0 to zoom or fit; Delete or Backspace removes the selected block or highlighted imported picture. Touch and keyboard both work everywhere.
 - **Responsive** — fits portrait phones, tablets and wide desktop windows, rotating the table in landscape.
 
@@ -35,6 +37,9 @@ src/main.js             Phaser game configuration and scene list
 src/table.js            Fixed table geometry and physics constants
 src/tableData.js        Editable layout (bumpers, slingshots, photo), storage
 src/backgrounds.js      Built-in background backdrops and the player's background library
+src/tableShare.js       Table share code / JSON export and import validation
+src/music.js            Synthesized music engine and imported audio track
+src/customAudio.js      IndexedDB storage for imported audio files
 src/physics.js          Ball, flipper, bumper and slingshot physics
 src/art.js              Code-drawn HD artwork and backgrounds
 src/uiart.js            Neon UI textures

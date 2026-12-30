@@ -3,7 +3,7 @@
 
 import { TABLE, WALL_DEFS, LANE_GATE } from './table.js';
 import { normalizeTableColors, colorHex, lightenColor } from './palette.js';
-import { isBuiltinBg, resolveBgImage } from './backgrounds.js';
+import { isBuiltinBg, isGifDataUrl, resolveBgImage } from './backgrounds.js';
 
 function canvasOf(scene, key, w, h, draw) {
   if (scene.textures.exists(key)) return;
@@ -512,7 +512,9 @@ export function drawBuiltinBackdrop(ctx, id) {
 // player-made background, or the player's uploaded photo (cover-cropped into
 // the 540 x 1920 playfield) with the neon walls, drain and lane marks kept on
 // top so the table still plays clearly.
-function drawBackdrop(ctx, photo, colors) {
+// The playfield's photo/built-in/base layer, before the neon frame and lane
+// markings are laid over it.
+function drawBackdropBase(ctx, photo, colors) {
   const theme = normalizeTableColors(colors);
   const W = TABLE.W;
   const H = TABLE.H;
@@ -609,6 +611,14 @@ function drawBackdrop(ctx, photo, colors) {
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
+}
+
+// Static neon lane inserts, walls, drain mouth and cabinet frame drawn over
+// the background layer.
+function drawBackdropOverlay(ctx, colors) {
+  const theme = normalizeTableColors(colors);
+  const W = TABLE.W;
+  const H = TABLE.H;
 
   // glowing lane inserts along the dome (kept for both backdrops)
   const domeColors = ['#2ee6ff', '#ff3fb4', '#ffb31f', '#9a6bff', '#4dffb8'];
@@ -699,6 +709,11 @@ function drawBackdrop(ctx, photo, colors) {
   ctx.lineWidth = 1.5;
   ctx.strokeRect(frameW, frameW, W - frameW * 2, H - frameW * 2);
   ctx.restore();
+}
+
+function drawBackdrop(ctx, photo, colors) {
+  drawBackdropBase(ctx, photo, colors);
+  drawBackdropOverlay(ctx, colors);
 }
 
 // A transparent template of the empty table for drawing a custom background
@@ -833,14 +848,161 @@ function tableBgKey(bg, theme) {
   return `${backdropKeyFor(theme)}-custom-${bg.length}-${h}`;
 }
 
+// Animated GIF backgrounds: a hidden DOM image (so the browser advances the
+// GIF's frames) is sampled into a CanvasTexture at a modest rate and refreshed.
+// Static overlays are baked once, keeping each frame to two canvas blits.
+const GIF_BG_W = 360;
+const GIF_BG_H = 1280;
+const GIF_FRAME_MS = 80;
+const animatedBackdrops = new Map();
+const sceneAnimatedBg = new WeakMap();
+
+function stopAnimatedBackdrop(key) {
+  const entry = animatedBackdrops.get(key);
+  if (!entry) return;
+  if (entry.timer) clearInterval(entry.timer);
+  if (entry.host && entry.host.parentNode) entry.host.parentNode.removeChild(entry.host);
+  animatedBackdrops.delete(key);
+}
+
+function stopSceneAnimatedBackdrop(scene, keepKey) {
+  const prev = sceneAnimatedBg.get(scene);
+  if (prev && prev !== keepKey) {
+    const entry = animatedBackdrops.get(prev);
+    if (entry && entry.scene === scene) stopAnimatedBackdrop(prev);
+  }
+}
+
+function applyGifBackdrop(scene, key, src, theme, baseKey, onReady) {
+  let entry = animatedBackdrops.get(key);
+  if (entry && entry.scene !== scene) {
+    stopAnimatedBackdrop(key);
+    entry = null;
+  }
+  if (entry) {
+    if (entry.ready) {
+      if (onReady) onReady(key);
+      return key;
+    }
+    if (onReady) entry.callbacks.push(onReady);
+    return baseKey;
+  }
+
+  stopSceneAnimatedBackdrop(scene, key);
+  entry = {
+    scene,
+    key,
+    baseKey,
+    ready: false,
+    callbacks: onReady ? [onReady] : [],
+    timer: null,
+    host: null,
+    img: null,
+    texture: null
+  };
+  animatedBackdrops.set(key, entry);
+  sceneAnimatedBg.set(scene, key);
+  scene.events.once('shutdown', () => {
+    if (animatedBackdrops.get(key) === entry) stopAnimatedBackdrop(key);
+  });
+
+  const host = document.createElement('div');
+  host.style.cssText =
+    'position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:0.01;pointer-events:none;z-index:2;';
+  const img = document.createElement('img');
+  img.alt = '';
+  img.style.cssText = 'width:2px;height:2px;display:block;';
+  host.appendChild(img);
+  document.body.appendChild(host);
+  entry.host = host;
+  entry.img = img;
+
+  const fail = () => {
+    if (animatedBackdrops.get(key) !== entry) return;
+    const callbacks = entry.callbacks.slice();
+    entry.callbacks.length = 0;
+    const fallback = entry.baseKey;
+    stopAnimatedBackdrop(key);
+    for (const cb of callbacks) cb(fallback);
+  };
+
+  img.onload = () => {
+    if (animatedBackdrops.get(key) !== entry) return;
+    try {
+      const sx = GIF_BG_W / TABLE.W;
+      const sy = GIF_BG_H / TABLE.H;
+      const canvas = document.createElement('canvas');
+      canvas.width = GIF_BG_W;
+      canvas.height = GIF_BG_H;
+      const ctx = canvas.getContext('2d');
+
+      // Pre-compose the dark veil and static neon frame once.
+      const overlay = document.createElement('canvas');
+      overlay.width = GIF_BG_W;
+      overlay.height = GIF_BG_H;
+      const octx = overlay.getContext('2d');
+      octx.setTransform(sx, 0, 0, sy, 0, 0);
+      octx.fillStyle = 'rgba(8,6,32,0.40)';
+      octx.fillRect(0, 0, TABLE.W, TABLE.H);
+      const veil = octx.createLinearGradient(0, 0, 0, TABLE.H);
+      veil.addColorStop(0, 'rgba(6,8,30,0.60)');
+      veil.addColorStop(0.3, 'rgba(6,8,30,0.10)');
+      veil.addColorStop(0.72, 'rgba(6,8,30,0.14)');
+      veil.addColorStop(1, 'rgba(6,8,30,0.68)');
+      octx.fillStyle = veil;
+      octx.fillRect(0, 0, TABLE.W, TABLE.H);
+      drawBackdropOverlay(octx, theme);
+
+      if (scene.textures.exists(key)) scene.textures.remove(key);
+      const tex = scene.textures.addCanvas(key, canvas);
+      entry.texture = tex || scene.textures.get(key);
+
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const k = Math.max(TABLE.W / iw, TABLE.H / ih);
+      const dw = iw * k;
+      const dh = ih * k;
+      const dx = (TABLE.W - dw) / 2;
+      const dy = (TABLE.H - dh) / 2;
+      const drawFrame = () => {
+        try {
+          ctx.setTransform(sx, 0, 0, sy, 0, 0);
+          ctx.fillStyle = '#04051a';
+          ctx.fillRect(0, 0, TABLE.W, TABLE.H);
+          ctx.drawImage(img, dx, dy, dw, dh);
+          ctx.drawImage(overlay, 0, 0, TABLE.W, TABLE.H);
+          if (entry.texture && entry.texture.refresh) entry.texture.refresh();
+        } catch (e) {
+          // keep the previous frame
+        }
+      };
+      drawFrame();
+      entry.ready = true;
+      entry.timer = setInterval(drawFrame, GIF_FRAME_MS);
+      const callbacks = entry.callbacks.slice();
+      entry.callbacks.length = 0;
+      for (const cb of callbacks) cb(key);
+    } catch (e) {
+      fail();
+    }
+  };
+  img.onerror = fail;
+  img.src = src;
+  return baseKey;
+}
+
 // Returns the texture key to show now and, when a custom photo must still be
 // decoded, calls onReady(key) once its texture exists.
 export function applyTableBackdrop(scene, bg, onReady, colors) {
   const theme = normalizeTableColors(colors);
   const baseKey = makeTableBackdrop(scene, theme);
-  if (!bg || typeof bg !== 'string') return baseKey;
+  if (!bg || typeof bg !== 'string') {
+    stopSceneAnimatedBackdrop(scene, null);
+    return baseKey;
+  }
 
   if (isBuiltinBg(bg)) {
+    stopSceneAnimatedBackdrop(scene, null);
     const id = bg.slice(8);
     const key = `${baseKey}-builtin-${id}`;
     if (!scene.textures.exists(key)) {
@@ -854,9 +1016,16 @@ export function applyTableBackdrop(scene, bg, onReady, colors) {
   }
 
   const src = resolveBgImage(bg);
-  if (!src) return baseKey;
+  if (!src) {
+    stopSceneAnimatedBackdrop(scene, null);
+    return baseKey;
+  }
 
   const key = tableBgKey(src, theme);
+  if (isGifDataUrl(src)) {
+    return applyGifBackdrop(scene, key, src, theme, baseKey, onReady);
+  }
+  stopSceneAnimatedBackdrop(scene, null);
   if (scene.textures.exists(key)) {
     if (onReady) onReady(key);
     return key;

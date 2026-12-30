@@ -9,15 +9,15 @@ Build neon HD pinball tables and play them — full block library, custom blocks
 ## Full description
 Pinball Maker is a neon-lit HD pinball game and table builder in one.
 
-**Play** a full-featured pinball table: launch the ball with the plunger, work the glowing flippers, and rack up points off flashing bumpers, slingshots, drop targets, spinners, rollover lanes and rails with loops. Each table opens with an animated attract-mode start screen showing its name, high score, chosen ball and table angle. Every table is two screens high with a camera that follows the ball (looking slightly ahead of it) as it travels the playfield. You get three balls, an animated pixel LED scoreboard with rolling digits and live feature lights, pause, and a Game Over screen with an instant Restart. Play vertically or rotate the table for horizontal play, with the built-in joystick, on-screen buttons, keyboard controls and gamepad support (LT / RT flippers, A launch, Y tilt).
+**Play** a full-featured pinball table: launch the ball with the plunger, work the glowing flippers, and rack up points off flashing bumpers, slingshots, drop targets, spinners, rollover lanes and rails with loops. Complete a lit drop-target bank or land a rapid bumper combo to launch a two-extra-ball multiball with a callout and fanfare: the live balls bounce off each other, scoring doubles while more than one ball is in play, and the ball is only lost when the last one drains. Each table opens with an animated attract-mode start screen showing its name, high score, chosen ball and table angle. Every table is two screens high with a camera that follows the ball (looking slightly ahead of it) as it travels the playfield. You get three balls, an animated pixel LED scoreboard with rolling digits and live feature lights, pause, and a Game Over screen with an instant Restart. Play vertically or rotate the table for horizontal play, with the built-in joystick, on-screen buttons, keyboard controls and gamepad support (LT / RT flippers, A launch, Y tilt).
 
 **Look and sound** are generated in code: 3D-styled glowing bumpers, flippers and cabinet with bloom, reflections and animated light shows, a one-way gate at the top of the plunger lane, an animated pixel scoreboard (bumpers firing, combo meter, lit lanes, multiball indicator, pixel equalizer), eight selectable pinballs with their own looks and physics (steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow), a table angle from 3° to 10° that changes how fast the ball plays, and synthesized sound effects for every block and event with editable per-block pitch, waveform, decay, sweep and noise plus master volume and mute.
 
-**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, zoom from 100% to 500% with the on-screen zoom dock, pinch or mouse wheel and drag to pan for accurate placing, pick a built-in backdrop (Stonkies Pinball or Neon Pinball) or import your own PNG/JPG background, keep every imported picture in My Backgrounds so any table can reuse it, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, and hit Play to preview instantly.
+**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, zoom from 100% to 500% with the on-screen zoom dock, pinch or mouse wheel and drag to pan for accurate placing, pick a built-in backdrop (Stonkies Pinball or Neon Pinball) or import your own PNG/JPG background or animated GIF, keep every imported picture in My Backgrounds so any table can reuse it, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, and hit Play to preview instantly.
 
 **Design custom blocks** in the block creator: pick a shape (bumper, target, wall, spinner or light), colour, glow, size, bounce, point value and sound, name it, and save it to your custom palette beside the built-ins.
 
-**Save up to five tables**: every table keeps its name, thumbnail, block layout, custom blocks and settings on your device. Switch between them from the Tables screen — create, load, rename, duplicate and delete.
+**Save up to five tables**: every table keeps its name, thumbnail, block layout, custom blocks and settings on your device. Switch between them from the Tables screen — create, load, rename, duplicate and delete — or share a table as a compact copyable code or downloadable JSON file and import someone else's into a free slot.
 
 Everything is packed into one screen: crisp vector-style neon artwork, a responsive layout that fits portrait phones, tablets and desktop, and a Windows desktop app alongside the browser version.
 
@@ -35,8 +35,12 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 
 **Features**
 - Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain (a resting or held flipper nudges a ball off so it never balances on top)
+- Multiball triggered by completing a lit drop-target bank or a rapid bumper combo: two extra balls launch into play, balls bounce off each other, scoring doubles while multiple balls are live, and the ball continues until the last one drains
 - Game speed selector from 1 (slow) to 5 (very fast) on the start screen
-- Fifteen original synthesized music tracks, from happy hardcore to thrash metal, selectable in the audio panel
+- Fifteen original synthesized music tracks, from happy hardcore to thrash metal, selectable in the audio panel, plus an imported WAV / MP3 / OGG / MP4 audio track option
+- Share and import tables as compact text codes or JSON files, recreating every block, custom block, colour, angle, mission, background and picture layer in a free slot
+- Spinners respond to any ball contact, with rim hits spinning faster and scoring more
+- Import a PNG, JPG or animated GIF as the table background (GIFs keep moving in the Maker and in play)
 - Swinging magnet crane that lifts, carries and drops the ball, plus big, mini and star drop targets
 - Creator-made missions (up to five per table) that award the jackpot when all are complete
 - HD neon 3D-styled art rendered in code, no external assets required
@@ -57,7 +61,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - One-way lane gate that stops the ball falling back to the plunger
 - Transparent empty-table PNG template export for drawing custom backgrounds
 - Vertical or horizontal play with joystick, touch and gamepad controls
-- Import a PNG or JPG as the table background, keep it in a reusable background library, pick from two built-in backdrops (Stonkies Pinball and Neon Pinball), plus add your own pictures on top of the background and place, resize and rotate them
+- Import a PNG, JPG or animated GIF as the table background, keep it in a reusable background library, pick from two built-in backdrops (Stonkies Pinball and Neon Pinball), plus add your own pictures on top of the background and place, resize and rotate them
 - Responsive portrait / landscape layout
 - Runs in the browser and as a Windows desktop app
 

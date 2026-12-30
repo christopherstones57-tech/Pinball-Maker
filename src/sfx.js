@@ -314,6 +314,16 @@ export function playSfx(name) {
     setTimeout(() => playSynth({ pitch: 1320, wave: 'triangle', decay: 0.2, sweep: 520, noise: 0 }, 0.85), 95);
     return;
   }
+  if (name === 'multiball') {
+    // Bright ascending fanfare to announce the extra balls.
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((pitch, i) => {
+      setTimeout(() => playSynth({ pitch, wave: 'square', decay: 0.15, sweep: 160, noise: 0.02 }, 0.55), i * 70);
+    });
+    setTimeout(() => playSynth({ pitch: 1318, wave: 'triangle', decay: 0.26, sweep: 280, noise: 0.04 }, 0.85), notes.length * 70);
+    setTimeout(() => playSynth({ pitch: 1568, wave: 'triangle', decay: 0.3, sweep: 180, noise: 0.03 }, 0.75), notes.length * 70 + 90);
+    return;
+  }
   if (name === 'gameover') {
     playSynth(EVENT_SFX.gameover, 0.9);
     setTimeout(() => playSynth({ pitch: 330, wave: 'triangle', decay: 0.5, sweep: -190, noise: 0.05 }, 0.9), 190);

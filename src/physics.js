@@ -103,7 +103,6 @@ export class PinballSim {
         loops: Math.max(1, Math.round(b.loops ?? 1))
       });
     });
-    this.ride = null;
 
     // Magnet cranes: idle until the ball reaches the magnet tip, then the arm
     // swings it across and drops it.
@@ -121,6 +120,7 @@ export class PinballSim {
       if (shape === 'spinner') {
         rt.angle = 0;
         rt.vel = 0;
+        rt.spinMult = 1;
       } else if (shape === 'rollover' || (shape === 'light' && b.type === 'custom')) {
         rt.lit = false;
         rt.litUntil = 0;
@@ -156,14 +156,9 @@ export class PinballSim {
       return rt;
     });
 
-    this.ball = {
-      x: TABLE.lane.spawnX,
-      y: TABLE.lane.spawnY,
-      vx: 0,
-      vy: 0,
-      inLane: true,
-      active: true
-    };
+    this.balls = [];
+    this.ball = this.makeBall(true);
+    this.balls.push(this.ball);
 
     this.plunger = 0;
     this.plungerHeld = false;
@@ -186,6 +181,32 @@ export class PinballSim {
     this.speedMul = p.maxSpeed ?? 1;
   }
 
+  makeBall(inLane = false) {
+    return {
+      x: inLane ? TABLE.lane.spawnX : 0,
+      y: inLane ? TABLE.lane.spawnY : 0,
+      vx: 0,
+      vy: 0,
+      inLane: !!inLane,
+      active: true,
+      ride: null,
+      idleTime: 0,
+      flipperIdle: 0
+    };
+  }
+
+  // Launch an extra ball from the top of the plunger lane into the playfield.
+  spawnExtraBall() {
+    if (!this.balls.some((b) => b.active)) return null;
+    const b = this.makeBall(false);
+    b.x = TABLE.lane.spawnX + (Math.random() - 0.5) * 6;
+    b.y = TABLE.lane.top - 18;
+    b.vx = (-170 - Math.random() * 60) * this.angleSpeed;
+    b.vy = -(1540 + Math.random() * 160) * this.angleSpeed;
+    this.balls.push(b);
+    return b;
+  }
+
   // Table incline: gravity scales with sin(angle) and all fixed speeds scale
   // with its square root, so every angle keeps the same table geometry and
   // bounce feel but plays slower (lower angle) or faster (higher angle).
@@ -199,13 +220,9 @@ export class PinballSim {
   }
 
   resetBall() {
-    const b = this.ball;
-    b.x = TABLE.lane.spawnX;
-    b.y = TABLE.lane.spawnY;
-    b.vx = 0;
-    b.vy = 0;
-    b.inLane = true;
-    b.active = true;
+    const b = this.makeBall(true);
+    this.balls = [b];
+    this.ball = b;
 
     this.plunger = 0;
     this.plungerHeld = false;
@@ -214,10 +231,7 @@ export class PinballSim {
     this.flippers.R.active = false;
     this.flippers.L.stuck = 0;
     this.flippers.R.stuck = 0;
-    this.ride = null;
     this.craneRide = null;
-    this.idleTime = 0;
-    this.flipperIdle = 0;
     for (const cr of this.cranes) {
       cr.state = 'idle';
       cr.t = 0;
@@ -259,19 +273,24 @@ export class PinballSim {
     if (active && this.onFlipperHit) {
       const tipX = f.px + Math.cos(f.angle) * f.len;
       const tipY = f.py + Math.sin(f.angle) * f.len;
-      const hit = closestPointOnSegment(this.ball.x, this.ball.y, f.px, f.py, tipX, tipY);
-      if (Math.hypot(this.ball.x - hit.x, this.ball.y - hit.y) < BALL_R + f.r + 70) {
-        this.onFlipperHit(side);
+      for (const ball of this.balls) {
+        if (!ball.active || ball.ride) continue;
+        const hit = closestPointOnSegment(ball.x, ball.y, f.px, f.py, tipX, tipY);
+        if (Math.hypot(ball.x - hit.x, ball.y - hit.y) < BALL_R + f.r + 70) {
+          this.onFlipperHit(side);
+          break;
+        }
       }
     }
   }
 
-  // Tilt nudge: a quick shove of the table gives the ball a small kick.
+  // Tilt nudge: a quick shove of the table gives every ball a small kick.
   nudge(side = 1) {
-    const b = this.ball;
-    if (!b.active) return;
-    b.vx += side * 180 * this.angleSpeed;
-    b.vy -= 80 * this.angleSpeed;
+    for (const b of this.balls) {
+      if (!b.active) continue;
+      b.vx += side * 180 * this.angleSpeed;
+      b.vy -= 80 * this.angleSpeed;
+    }
   }
 
   update(dt) {
@@ -280,15 +299,19 @@ export class PinballSim {
 
     let remaining = Math.min(dt, 0.12);
     let guard = 0;
-    const ball = this.ball;
-    while (remaining > 1e-6 && guard++ < 240) {
-      let speed = ball.active ? Math.hypot(ball.vx, ball.vy) : 0;
+    let topSpeed = 0;
+    for (const ball of this.balls) {
+      if (!ball.active) continue;
+      let speed = Math.hypot(ball.vx, ball.vy);
       if (ball.inLane && !this.plungerHeld && this.plunger > 0.04) {
         speed = Math.max(speed, 3300 * this.angleSpeed);
       }
-      // Keep each substep shorter than half the ball's radius of travel so a
-      // fast shot can never tunnel through a thin wall, target or rail.
-      const limit = Math.min(MAX_STEP, (BALL_R * 0.45) / Math.max(120, speed));
+      if (speed > topSpeed) topSpeed = speed;
+    }
+    while (remaining > 1e-6 && guard++ < 240) {
+      // Keep each substep shorter than half the fastest ball's radius of
+      // travel so a fast shot can never tunnel through a wall, target or rail.
+      const limit = Math.min(MAX_STEP, (BALL_R * 0.45) / Math.max(120, topSpeed));
       const step = Math.min(remaining, limit);
       this.step(step);
       remaining -= step;
@@ -297,29 +320,33 @@ export class PinballSim {
     // Anti-stuck failsafe: a ball lingering almost motionless on the table,
     // especially around the flippers, is knocked free so it can never stay
     // balanced on top of a flipper.
-    const idleOk = ball.active && !this.ride && !this.craneRide && !ball.inLane;
-    const spNow = Math.hypot(ball.vx, ball.vy);
-    if (idleOk && spNow < 30) {
-      this.idleTime = (this.idleTime || 0) + dt;
-      if (this.idleTime > 0.4) {
-        const side = Math.random() < 0.5 ? -1 : 1;
-        ball.vx += side * 160;
-        ball.vy -= 130;
-        this.idleTime = 0;
+    for (const ball of this.balls) {
+      if (!ball.active) continue;
+      const heldByCrane = this.craneRide && this.craneRide.ball === ball;
+      const idleOk = !ball.ride && !heldByCrane && !ball.inLane;
+      const spNow = Math.hypot(ball.vx, ball.vy);
+      if (idleOk && spNow < 30) {
+        ball.idleTime = (ball.idleTime || 0) + dt;
+        if (ball.idleTime > 0.4) {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          ball.vx += side * 160;
+          ball.vy -= 130;
+          ball.idleTime = 0;
+        }
+      } else {
+        ball.idleTime = 0;
       }
-    } else {
-      this.idleTime = 0;
-    }
-    if (idleOk && ball.y > 1690 && ball.x > 40 && ball.x < 500 && spNow < 90) {
-      this.flipperIdle = (this.flipperIdle || 0) + dt;
-      if (this.flipperIdle > 0.3) {
-        const towardCenter = ball.x < TABLE.W / 2 ? 1 : -1;
-        ball.vx += towardCenter * 230;
-        ball.vy -= 230;
-        this.flipperIdle = 0;
+      if (idleOk && ball.y > 1690 && ball.x > 40 && ball.x < 500 && spNow < 90) {
+        ball.flipperIdle = (ball.flipperIdle || 0) + dt;
+        if (ball.flipperIdle > 0.3) {
+          const towardCenter = ball.x < TABLE.W / 2 ? 1 : -1;
+          ball.vx += towardCenter * 230;
+          ball.vy -= 230;
+          ball.flipperIdle = 0;
+        }
+      } else {
+        ball.flipperIdle = 0;
       }
-    } else {
-      this.flipperIdle = 0;
     }
 
     // hit flashes and per-block animation state
@@ -339,13 +366,21 @@ export class PinballSim {
         }
       } else if (shape === 'spinner') {
         rt.vel *= Math.exp(-dt * 1.3);
-        if (rt.vel < 0.05) rt.vel = 0;
+        if (rt.vel < 0.05) {
+          rt.vel = 0;
+          rt.spinMult = 1;
+        }
         const prev = rt.angle;
         rt.angle += rt.vel * dt;
         const turns = Math.floor(rt.angle / Math.PI) - Math.floor(prev / Math.PI);
         if (turns > 0 && rt.vel > 1.5) {
           rt.flash = 1;
-          if (this.onSpinnerScore) this.onSpinnerScore(i, (b.points ?? 50) * Math.min(turns, 4));
+          if (this.onSpinnerScore) {
+            this.onSpinnerScore(
+              i,
+              Math.round((b.points ?? 50) * Math.min(turns, 4) * (rt.spinMult || 1))
+            );
+          }
         }
       } else if (shape === 'rollover' || (b.type === 'custom' && shape === 'light')) {
         rt.lit = this.time < rt.litUntil;
@@ -357,59 +392,109 @@ export class PinballSim {
     this.stepFlippers(dt);
     this.updateCranes(dt);
 
-    const b = this.ball;
-    if (!b.active) return;
+    for (const b of this.balls) {
+      if (!b.active) continue;
 
-    if (this.ride) {
-      this.updateRide(dt);
-      return;
-    }
-    if (this.craneRide) return;
+      if (b.ride) {
+        this.updateRide(b, b.ride, dt);
+        continue;
+      }
+      if (this.craneRide && this.craneRide.ball === b) continue;
 
-    b.inLane = b.x > TABLE.lane.x0 - 2 && b.y > TABLE.lane.top - 10;
+      b.inLane = b.x > TABLE.lane.x0 - 2 && b.y > TABLE.lane.top - 10;
 
-    // The plunger is a spring: holding it pulls the ball down the lane, and
-    // letting go fires the ball with the pull it built up.
-    if (b.inLane) {
-      if (this.plungerHeld) {
-        this.plunger = Math.min(1, this.plunger + dt * 2.2);
-        b.vx = 0;
-        b.vy = 0;
-        b.y = LANE_REST_Y + this.plunger * TABLE.lane.retract;
-      } else if (this.plunger > 0.04) {
-        this.plungerReleased = true;
-        b.vy = -(1000 + this.plunger * 1600) * this.angleSpeed;
-        this.plunger = 0;
-      } else {
+      // The plunger is a spring: holding it pulls the ball down the lane, and
+      // letting go fires the ball with the pull it built up.
+      if (b.inLane) {
+        if (this.plungerHeld) {
+          this.plunger = Math.min(1, this.plunger + dt * 2.2);
+          b.vx = 0;
+          b.vy = 0;
+          b.y = LANE_REST_Y + this.plunger * TABLE.lane.retract;
+        } else if (this.plunger > 0.04) {
+          this.plungerReleased = true;
+          b.vy = -(1000 + this.plunger * 1600) * this.angleSpeed;
+          this.plunger = 0;
+        } else {
+          this.plunger = 0;
+        }
+      } else if (!this.balls.some((o) => o.active && o.inLane)) {
         this.plunger = 0;
       }
-    } else {
-      this.plunger = 0;
+
+      b.vy += GRAVITY * this.gravityMul * this.angleScale * dt;
+
+      const maxSpeed = MAX_SPEED * this.speedMul * this.angleSpeed;
+      const sp = Math.hypot(b.vx, b.vy);
+      if (sp > maxSpeed) {
+        const k = maxSpeed / sp;
+        b.vx *= k;
+        b.vy *= k;
+      }
+
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (this.checkUphillCapture(b)) continue;
+      if (this.checkCraneGrab(b)) continue;
+      this.collideWalls(b);
+      this.collideTargets(b);
+      this.collideBumpers(b);
+      this.collideFlippers(b, dt);
+      this.collideLaneGate(b);
+      this.triggers(b);
+      if (b.inLane) this.constrainLane(b);
+      this.checkDrain(b);
     }
 
-    b.vy += GRAVITY * this.gravityMul * this.angleScale * dt;
+    this.collideBalls();
+    this.flushDrained();
+  }
 
-    const maxSpeed = MAX_SPEED * this.speedMul * this.angleSpeed;
-    const sp = Math.hypot(b.vx, b.vy);
-    if (sp > maxSpeed) {
-      const k = maxSpeed / sp;
-      b.vx *= k;
-      b.vy *= k;
+  // Every live ball is solid to every other, with equal-mass elastic bounces.
+  collideBalls() {
+    const list = this.balls;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a.active || a.ride || (this.craneRide && this.craneRide.ball === a)) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (!b.active || b.ride || (this.craneRide && this.craneRide.ball === b)) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        const minD = BALL_R * 2;
+        if (d >= minD || d < 1e-6) continue;
+        const nx = dx / d;
+        const ny = dy / d;
+        const overlap = (minD - d) / 2;
+        a.x -= nx * overlap;
+        a.y -= ny * overlap;
+        b.x += nx * overlap;
+        b.y += ny * overlap;
+        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (vn < 0) {
+          const e = 0.92 * this.bounceMul;
+          const jImp = -(1 + e) * vn * 0.5;
+          a.vx -= nx * jImp;
+          a.vy -= ny * jImp;
+          b.vx += nx * jImp;
+          b.vy += ny * jImp;
+        }
+      }
     }
+  }
 
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-
-    if (this.checkUphillCapture(b)) return;
-    if (this.checkCraneGrab(b)) return;
-    this.collideWalls(b);
-    this.collideTargets(b);
-    this.collideBumpers(b);
-    this.collideFlippers(b, dt);
-    this.collideLaneGate(b);
-    this.triggers(b);
-    if (b.inLane) this.constrainLane(b);
-    this.checkDrain(b);
+  // Remove drained balls and tell the scene how many balls remain after each
+  // one, so a multiball only costs a ball when the last one drains.
+  flushDrained() {
+    if (!this.balls.some((b) => !b.active)) return;
+    const gone = this.balls.filter((b) => !b.active);
+    this.balls = this.balls.filter((b) => b.active);
+    this.ball = this.balls[0] || gone[gone.length - 1];
+    for (let i = 0; i < gone.length; i++) {
+      if (this.onDrain) this.onDrain(gone[i], this.balls.length + (gone.length - 1 - i));
+    }
   }
 
   stepFlippers(dt) {
@@ -431,7 +516,7 @@ export class PinballSim {
 
   // Catch the ball as it rolls into an uphill ramp's wide mouth, heading up.
   checkUphillCapture(b) {
-    if (this.ride) return false;
+    if (b.ride) return false;
     for (const tr of this.uphill) {
       const blk = tr.b;
       const c = Math.cos(blk.rot || 0);
@@ -446,7 +531,7 @@ export class PinballSim {
       if (vAlong < 8) continue;
       const raw = Math.max(420, Math.min(820, 360 + vAlong * 0.55));
       const speed = Math.max(280, raw * this.angleSpeed);
-      this.ride = {
+      b.ride = {
         tr,
         s: Math.max(0, Math.min(lx, 44)),
         side: ly,
@@ -454,7 +539,7 @@ export class PinballSim {
         loopsDone: 0
       };
       b.inLane = false;
-      this.setRidePos(this.ride);
+      this.setRidePos(b, b.ride);
       return true;
     }
     return false;
@@ -471,7 +556,7 @@ export class PinballSim {
       const tx = blk.x + Math.cos(rest) * len;
       const ty = blk.y + Math.sin(rest) * len;
       if (Math.hypot(b.x - tx, b.y - ty) > 30 + BALL_R) continue;
-      this.craneRide = { crane: cr, t: 0 };
+      this.craneRide = { crane: cr, t: 0, ball: b };
       cr.state = 'swing';
       cr.t = 0;
       b.inLane = false;
@@ -530,7 +615,7 @@ export class PinballSim {
       rtc.armT = e;
       rtc.craneActive = 1;
     }
-    const b = this.ball;
+    const b = ride.ball;
     b.x = blk.x + Math.cos(angle) * len;
     b.y = blk.y + Math.sin(angle) * len;
     const deriv = p < 0.5 ? 4 * p : 4 * (1 - p);
@@ -550,7 +635,7 @@ export class PinballSim {
     }
   }
 
-  setRidePos(ride) {
+  setRidePos(b, ride) {
     const tr = ride.tr;
     const pts = tr.pts;
     const cum = tr.cum;
@@ -567,15 +652,13 @@ export class PinballSim {
     const tx = dx / l;
     const ty = dy / l;
     const side = ride.side || 0;
-    const b = this.ball;
     b.x = a.x + dx * t - ty * side;
     b.y = a.y + dy * t + tx * side;
     b.vx = tx * ride.speed;
     b.vy = ty * ride.speed;
   }
 
-  updateRide(dt) {
-    const ride = this.ride;
+  updateRide(b, ride, dt) {
     const tr = ride.tr;
     if (ride.s < tr.rampLen) {
       // climbing the ramp costs a little speed
@@ -592,13 +675,13 @@ export class PinballSim {
     if (ride.s >= tr.total) {
       ride.s = tr.total;
       ride.side = 0;
-      this.setRidePos(ride);
-      this.ball.vx *= 0.9;
-      this.ball.vy *= 0.9;
-      this.ride = null;
+      this.setRidePos(b, ride);
+      b.vx *= 0.9;
+      b.vy *= 0.9;
+      b.ride = null;
       return;
     }
-    this.setRidePos(ride);
+    this.setRidePos(b, ride);
   }
 
   collideWalls(b) {
@@ -788,12 +871,19 @@ export class PinballSim {
 
       if (shape === 'spinner') {
         const radius = blk.type === 'custom' ? customSize(blk) : SPINNER_RADIUS;
-        if (dx * dx + dy * dy > radius * radius) return;
+        const reach = radius + BALL_R;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > reach * reach) return;
         const speed = Math.hypot(b.vx, b.vy);
-        if (speed > 60) {
-          const goal = Math.min(38, speed * 0.024) * (blk.spinSpeed ?? 1);
+        if (speed > 40) {
+          // Off-centre hits near the spinner's rim spin it faster and score more.
+          const edge = Math.max(0, Math.min(1, Math.sqrt(d2) / reach));
+          const mult = 1 + edge * 1.25;
+          const goal = Math.min(64, speed * 0.024 * mult) * (blk.spinSpeed ?? 1);
+          if (rt.vel < 0.06) rt.spinMult = mult;
+          else rt.spinMult = Math.max(rt.spinMult || 1, mult);
           if (goal > rt.vel) rt.vel = goal;
-          rt.flash = Math.max(rt.flash, 0.35);
+          rt.flash = Math.max(rt.flash, 0.35 + 0.45 * edge);
         }
       } else if (shape === 'rollover') {
         const c = Math.cos(blk.rot || 0);
@@ -952,7 +1042,7 @@ export class PinballSim {
   checkDrain(b) {
     if (!b.inLane && b.y > TABLE.drainY + 26) {
       b.active = false;
-      if (this.onDrain) this.onDrain();
+      b.inLane = false;
     }
   }
 }

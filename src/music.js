@@ -3,7 +3,15 @@
 // tune is composed on the fly into long sections with evolving riffs, melodies
 // and drum fills, so it is never a short loop played over and over.
 
-import { getAudioEngine } from './sfx.js';
+import { getAudioEngine, getAudioSettings, onAudioChange } from './sfx.js';
+import {
+  loadCustomAudio,
+  saveCustomAudio,
+  isSupportedAudioFile,
+  audioMimeFor,
+  audioTrackName,
+  MAX_AUDIO_BYTES
+} from './customAudio.js';
 
 const MUSIC_KEY = 'pinballMaker.music.v1';
 
@@ -64,6 +72,12 @@ function mulberry32(a) {
 
 let playing = true;
 let trackIndex = 0;
+let selectedCustom = false;
+let customTrack = null;
+let customTrackSeq = 0;
+let customAudio = null;
+let customAudioKey = '';
+let customAudioUrl = null;
 let settingsLoaded = false;
 const listeners = new Set();
 
@@ -78,6 +92,7 @@ function loadMusicSettings() {
       if (typeof s.track === 'number' && Number.isFinite(s.track)) {
         trackIndex = Math.max(0, Math.min(MUSIC_TRACKS.length - 1, Math.round(s.track)));
       }
+      if (typeof s.custom === 'boolean') selectedCustom = s.custom;
     }
   } catch (e) {
     // storage unavailable: defaults stand
@@ -86,7 +101,7 @@ function loadMusicSettings() {
 
 function saveMusicSettings() {
   try {
-    window.localStorage.setItem(MUSIC_KEY, JSON.stringify({ playing, track: trackIndex }));
+    window.localStorage.setItem(MUSIC_KEY, JSON.stringify({ playing, track: trackIndex, custom: selectedCustom }));
   } catch (e) {
     // storage unavailable
   }
@@ -104,14 +119,19 @@ export function onMusicChange(fn) {
 
 export function getMusicSettings() {
   loadMusicSettings();
-  const t = MUSIC_TRACKS[trackIndex];
+  const hasCustom = !!customTrack;
+  const useCustom = selectedCustom && hasCustom;
+  const count = MUSIC_TRACKS.length + (hasCustom ? 1 : 0);
+  const idx = useCustom ? MUSIC_TRACKS.length : trackIndex;
+  const t = useCustom ? { name: customTrack.name, genre: 'IMPORTED AUDIO' } : MUSIC_TRACKS[trackIndex];
   return {
-    trackIndex,
-    track: trackIndex + 1,
-    count: MUSIC_TRACKS.length,
+    trackIndex: idx,
+    track: idx + 1,
+    count,
     name: t.name,
     genre: t.genre,
-    playing
+    playing,
+    hasCustom
   };
 }
 
@@ -249,7 +269,139 @@ function setGainTarget(on) {
   engine.gain.gain.setTargetAtTime(on ? 0.34 : 0.0001, t, 0.04);
 }
 
+function syncCustomVolume() {
+  if (!customAudio) return;
+  const { muted, volume } = getAudioSettings();
+  customAudio.volume = Math.max(0, Math.min(1, (muted ? 0 : volume) * 0.5));
+}
+onAudioChange(() => syncCustomVolume());
+
+function disposeCustomAudio() {
+  if (customAudio) {
+    try {
+      customAudio.pause();
+      customAudio.removeAttribute('src');
+    } catch (e) {
+      // already stopped
+    }
+  }
+  if (customAudioUrl) {
+    URL.revokeObjectURL(customAudioUrl);
+    customAudioUrl = null;
+  }
+  customAudio = null;
+  customAudioKey = '';
+}
+
+function ensureCustomAudio() {
+  if (!customTrack) return null;
+  if (customAudio && customAudioKey === customTrack.key) return customAudio;
+  disposeCustomAudio();
+  try {
+    const blob = new Blob([customTrack.data], { type: customTrack.type || 'audio/mpeg' });
+    customAudioUrl = URL.createObjectURL(blob);
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.loop = true;
+    audio.src = customAudioUrl;
+    customAudio = audio;
+    customAudioKey = customTrack.key;
+    syncCustomVolume();
+    return audio;
+  } catch (e) {
+    return null;
+  }
+}
+
+function startCustom() {
+  if (!selectedCustom || !customTrack) return;
+  const audio = ensureCustomAudio();
+  if (!audio) return;
+  syncCustomVolume();
+  try {
+    const p = audio.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {
+    // autoplay waits for the next user gesture
+  }
+}
+
+function stopCustom() {
+  if (!customAudio) return;
+  try {
+    customAudio.pause();
+  } catch (e) {
+    // already stopped
+  }
+}
+
+function verifyAudioPlayable(data, type) {
+  return new Promise((resolve) => {
+    let audio = null;
+    let url = null;
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      if (audio) {
+        try {
+          audio.onloadedmetadata = null;
+          audio.oncanplay = null;
+          audio.onerror = null;
+          audio.removeAttribute('src');
+        } catch (e) {
+          // ignore
+        }
+      }
+      if (url) URL.revokeObjectURL(url);
+      resolve(ok);
+    };
+    try {
+      const blob = new Blob([data], { type: type || 'audio/mpeg' });
+      url = URL.createObjectURL(blob);
+      audio = new Audio();
+      audio.preload = 'metadata';
+      audio.onloadedmetadata = () => finish(true);
+      audio.oncanplay = () => finish(true);
+      audio.onerror = () => finish(false);
+      audio.src = url;
+    } catch (e) {
+      finish(false);
+      return;
+    }
+    setTimeout(() => finish(!!audio && audio.readyState >= 1), 7000);
+  });
+}
+
+export async function importCustomMusic(file) {
+  loadMusicSettings();
+  if (!file) return { ok: false, error: 'No audio file was chosen.' };
+  if (!isSupportedAudioFile(file)) return { ok: false, error: 'Choose a WAV, OGG, MP4 or MP3 audio file.' };
+  if (file.size > MAX_AUDIO_BYTES) return { ok: false, error: 'That audio file is too large (maximum 30 MB).' };
+  let data;
+  try {
+    data = await file.arrayBuffer();
+  } catch (e) {
+    return { ok: false, error: 'Could not read that audio file.' };
+  }
+  const type = audioMimeFor(file);
+  const playable = await verifyAudioPlayable(data, type);
+  if (!playable) return { ok: false, error: 'This device could not play that audio file.' };
+  const name = audioTrackName(file.name);
+  await saveCustomAudio({ name, type, data });
+  disposeCustomAudio();
+  customTrack = { name, type, data, key: ++customTrackSeq };
+  selectedCustom = true;
+  playing = true;
+  saveMusicSettings();
+  stopScheduler();
+  startCustom();
+  notifyMusic();
+  return { ok: true, name };
+}
+
 function startScheduler() {
+  stopCustom();
   const eng = ensureEngine();
   if (!eng || scheduler) return;
   const ac = eng.ac;
@@ -274,8 +426,15 @@ function stopScheduler() {
 function restartPlaying() {
   if (!playing) {
     stopScheduler();
+    stopCustom();
     return;
   }
+  if (selectedCustom && customTrack) {
+    stopScheduler();
+    startCustom();
+    return;
+  }
+  stopCustom();
   const eng = ensureEngine();
   if (!eng) return;
   if (eng.ac.state === 'suspended') eng.ac.resume().catch(() => {});
@@ -325,8 +484,15 @@ export function unlockMusic() {
   loadMusicSettings();
   if (!playing) {
     stopScheduler();
+    stopCustom();
     return;
   }
+  if (selectedCustom && customTrack) {
+    stopScheduler();
+    startCustom();
+    return;
+  }
+  stopCustom();
   const eng = ensureEngine();
   if (!eng) return;
   if (eng.ac.state === 'suspended') eng.ac.resume().catch(() => {});
@@ -341,6 +507,7 @@ export function setMusicPlaying(on) {
     unlockMusic();
   } else {
     stopScheduler();
+    stopCustom();
   }
   notifyMusic();
 }
@@ -353,21 +520,37 @@ export function toggleMusic() {
 
 export function setMusicTrack(i) {
   loadMusicSettings();
-  const n = MUSIC_TRACKS.length;
-  trackIndex = ((Math.round(i) % n) + n) % n;
+  const hasCustom = !!customTrack;
+  const n = MUSIC_TRACKS.length + (hasCustom ? 1 : 0);
+  const idx = ((Math.round(i) % n) + n) % n;
+  if (hasCustom && idx === MUSIC_TRACKS.length) {
+    selectedCustom = true;
+  } else {
+    selectedCustom = false;
+    trackIndex = Math.min(idx, MUSIC_TRACKS.length - 1);
+    songCycle = 0;
+  }
   saveMusicSettings();
-  songCycle = 0;
   if (playing) {
-    const eng = ensureEngine();
-    if (eng && eng.ac.state === 'suspended') eng.ac.resume().catch(() => {});
-    if (!scheduler) startScheduler();
-    else {
-      const ac = engine.ac;
-      renewBus();
-      song = buildSong(MUSIC_TRACKS[trackIndex], songCycle);
-      barIdx = 0;
-      nextBarTime = ac.currentTime + 0.06;
+    if (selectedCustom) {
+      stopScheduler();
+      startCustom();
+    } else {
+      stopCustom();
+      const eng = ensureEngine();
+      if (eng && eng.ac.state === 'suspended') eng.ac.resume().catch(() => {});
+      if (!scheduler) startScheduler();
+      else {
+        const ac = engine.ac;
+        renewBus();
+        song = buildSong(MUSIC_TRACKS[trackIndex], songCycle);
+        barIdx = 0;
+        nextBarTime = ac.currentTime + 0.06;
+      }
     }
+  } else {
+    stopScheduler();
+    stopCustom();
   }
   notifyMusic();
 }
@@ -1080,6 +1263,30 @@ function scheduleBar(eng, bar, t0, stepDur) {
   for (const a of bar.arp) playLead(eng, a.inst, a.m, t0 + a.s * stepDur, a.d * stepDur * 0.8, a.v);
 }
 
+// Load a previously imported audio track, if any, and keep it in step with the
+// saved music selection.
+async function initCustomMusic() {
+  loadMusicSettings();
+  const rec = await loadCustomAudio();
+  if (rec && rec.data) {
+    customTrack = {
+      name: audioTrackName(rec.name || 'imported audio'),
+      type: rec.type || 'audio/mpeg',
+      data: rec.data,
+      key: ++customTrackSeq
+    };
+    if (selectedCustom) {
+      if (playing) restartPlaying();
+      else stopCustom();
+    }
+    notifyMusic();
+  } else if (selectedCustom) {
+    selectedCustom = false;
+    saveMusicSettings();
+    notifyMusic();
+  }
+}
+
 // Start following the first user gesture, so the chosen tune begins as soon as
 // the browser lets audio run.
 function armUnlock() {
@@ -1092,4 +1299,5 @@ function armUnlock() {
   window.addEventListener('touchstart', go, { passive: true });
   window.addEventListener('keydown', go);
 }
+initCustomMusic();
 armUnlock();

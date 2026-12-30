@@ -68,6 +68,7 @@ export class Hud {
     this.ballsTotal = 3;
     this.ballInit = false;
     this.ballTint = 0x2ee6ff;
+    this.liveBalls = 1;
 
     // feature graphics state
     this.pal = scoreboardPalette(0xffb31f);
@@ -334,7 +335,16 @@ export class Hud {
     this.ballsTotal = tot;
     this.ballsLeft = rem;
     if (rem !== was) this.ballFlash = 1;
-    if (rem < was) this.multiFlash = Math.max(this.multiFlash, 0.7);
+  }
+
+  // The multiball indicator in the feature row shows the live balls currently
+  // in play (1 for a normal ball, 2-3 during multiball, 0 while draining).
+  setLiveBalls(n) {
+    const live = Math.max(0, Math.min(3, Math.floor(Number.isFinite(n) ? n : 0)));
+    if (this.liveBalls === live) return;
+    this.liveBalls = live;
+    this.multiFlash = 1;
+    this.energy = Math.min(1, this.energy + 0.25);
   }
 
   setBallTint(color) {
@@ -786,7 +796,7 @@ export class Hud {
     const totalW = 3 * s + 2 * f.g2;
     const x0 = box.x + Math.round((box.w - totalW) / 2);
     const cy = box.y + box.h / 2;
-    const lit = Math.max(0, Math.min(3, this.ballsLeft));
+    const lit = Math.max(0, Math.min(3, this.liveBalls));
     const flash = clamp01(this.multiFlash);
     for (let i = 0; i < 3; i++) {
       const cx = x0 + s / 2 + i * (s + f.g2);

@@ -197,7 +197,9 @@ export class BlockView {
       } else if (kind === 'spinner') {
         ambient = 0.08 + 0.06 * Math.abs(Math.cos(rt ? rt.angle : 0));
       } else if (kind === 'targets' || kind === 'target' || kind === 'targetSingle' || kind === 'targetStar' || kind === 'targetsMini') {
-        ambient = 0.05;
+        ambient = rt && rt.multiballLit
+          ? 0.24 + 0.14 * (0.5 + 0.5 * Math.sin(t / 150 + b.x * 0.01))
+          : 0.05;
       } else if (kind === 'rails' || kind === 'loopL' || kind === 'loopR') {
         ambient = 0.06;
       } else if (kind === 'uphillL' || kind === 'uphillR') {

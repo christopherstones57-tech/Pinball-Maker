@@ -24,7 +24,8 @@ import {
   nextMusicTrack,
   prevMusicTrack,
   toggleMusic,
-  unlockMusic
+  unlockMusic,
+  importCustomMusic
 } from '../music.js';
 import { missionLabel, normalizeMissions, JACKPOT_BONUS } from '../missions.js';
 import { mountDecals } from '../decals.js';
@@ -46,7 +47,10 @@ import {
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 const BALL_TEX_WORLD = 48;
+const MAX_LIVE_BALLS = 3;
 const TOTAL_BALLS = 3;
+const BUMPER_COMBO_NEEDED = 5;
+const BUMPER_COMBO_WINDOW = 2.4;
 const CIRCLE_TEX_RING = 92 / 240; // ring radius as a fraction of texture size
 const JOY_STICK_RING = 88 / 240;
 const PLAYERS_KEY = 'pinballMaker.players.v1';
@@ -115,6 +119,10 @@ export class PlayScene extends Phaser.Scene {
     this.jackpotCombo = 0;
     this.jackpotTimer = 0;
     this.jackpotCooldown = 0;
+    this.multiballToken = 0;
+    this.multiballPending = 0;
+    this.bumperCombo = 0;
+    this.bumperComboTimer = 0;
     this.lightShow = null;
     this.zoomFactor = 1;
     this.pointerActions = new Map();
@@ -135,6 +143,10 @@ export class PlayScene extends Phaser.Scene {
     this.audioSliderDrag = false;
     this.audioWasPaused = false;
     this.audioBounds = null;
+    this.customAudioBusy = false;
+    this.audioImportMsg = '';
+    this.audioImportMsgColor = '#8fa2ff';
+    this.audioImportTimer = null;
     this.prevFlip = { L: false, R: false };
     this.sfxTimes = new Map();
   }
@@ -163,7 +175,7 @@ export class PlayScene extends Phaser.Scene {
     this.sim.onBumperHit = (i) => this.onBumperHit(i);
     this.sim.onSlingHit = (i) => this.onSlingHit(i);
     this.sim.onFlipperHit = () => haptic('flipper');
-    this.sim.onDrain = () => this.onDrain();
+    this.sim.onDrain = (ball, remaining) => this.onDrain(ball, remaining);
     this.sim.onTargetHit = (i) => this.onTargetHit(i);
     this.sim.onSpinnerScore = (i, points) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x4dffb8, 'spinner', points);
     this.sim.onRolloverHit = (i) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x9a6bff, 'rollover');
@@ -199,6 +211,10 @@ export class PlayScene extends Phaser.Scene {
     this.jackpotCombo = 0;
     this.jackpotTimer = 0;
     this.jackpotCooldown = 0;
+    this.multiballToken = 0;
+    this.multiballPending = 0;
+    this.bumperCombo = 0;
+    this.bumperComboTimer = 0;
     this.sparks.length = 0;
     this.audioUnsub = onAudioChange(() => this.applyAudioUi());
     this.musicUnsub = onMusicChange(() => {
@@ -212,6 +228,10 @@ export class PlayScene extends Phaser.Scene {
       this.input.keyboard.removeAllKeys(true);
       if (this.audioUnsub) this.audioUnsub();
       if (this.musicUnsub) this.musicUnsub();
+      if (this.audioImportTimer) {
+        clearTimeout(this.audioImportTimer);
+        this.audioImportTimer = null;
+      }
     });
 
     this.onResize(this.scale.gameSize);
@@ -334,30 +354,41 @@ export class PlayScene extends Phaser.Scene {
       this.flipperImgs[side] = img;
     }
 
-    // ball with a soft additive bloom, glow and a reflection on the glass
-    this.ballBloom = this.add
-      .image(0, 0, 'glow-white')
-      .setDisplaySize(150, 150)
-      .setTint(0x7fe8ff)
-      .setBlendMode(ADD)
-      .setAlpha(0.1);
-    this.ballReflect = this.add
-      .image(0, 0, 'glow-white')
-      .setDisplaySize(60, 20)
-      .setTint(0x7fe8ff)
-      .setBlendMode(ADD)
-      .setAlpha(0.2);
-    this.ballGlow = this.add
-      .image(0, 0, 'glow-white')
-      .setDisplaySize(76, 76)
-      .setTint(0x7fe8ff)
-      .setBlendMode(ADD)
-      .setAlpha(0.42);
-    this.ballImg = this.add.image(0, 0, `ball-${this.ball.id}`).setDisplaySize(BALL_TEX_WORLD, BALL_TEX_WORLD);
-    this.world.add(this.ballBloom);
-    this.world.add(this.ballReflect);
-    this.world.add(this.ballGlow);
-    this.world.add(this.ballImg);
+    // balls: every live ball gets its own image with additive bloom, glow and
+    // a reflection on the glass, so multiball can show each one at once.
+    this.ballVisuals = [];
+    for (let i = 0; i < MAX_LIVE_BALLS; i++) {
+      const bloom = this.add
+        .image(0, 0, 'glow-white')
+        .setDisplaySize(150, 150)
+        .setTint(0x7fe8ff)
+        .setBlendMode(ADD)
+        .setAlpha(0.1)
+        .setVisible(false);
+      const reflect = this.add
+        .image(0, 0, 'glow-white')
+        .setDisplaySize(60, 20)
+        .setTint(0x7fe8ff)
+        .setBlendMode(ADD)
+        .setAlpha(0.2)
+        .setVisible(false);
+      const glow = this.add
+        .image(0, 0, 'glow-white')
+        .setDisplaySize(76, 76)
+        .setTint(0x7fe8ff)
+        .setBlendMode(ADD)
+        .setAlpha(0.42)
+        .setVisible(false);
+      const img = this.add
+        .image(0, 0, `ball-${this.ball.id}`)
+        .setDisplaySize(BALL_TEX_WORLD, BALL_TEX_WORLD)
+        .setVisible(false);
+      this.world.add(bloom);
+      this.world.add(reflect);
+      this.world.add(glow);
+      this.world.add(img);
+      this.ballVisuals.push({ img, glow, bloom, reflect });
+    }
 
     // Launch hint arrow above the lane: pulses while the ball waits in the
     // plunger lane and has not been launched yet.
@@ -616,8 +647,9 @@ export class PlayScene extends Phaser.Scene {
 
   awardMissionJackpot() {
     this.jackpotCooldown = 0;
-    const b = this.sim.ball;
-    this.addScore(JACKPOT_BONUS, b.x, b.y - 40, 0xffb31f);
+    const b = this.focusBall();
+    if (b && b.active) this.addScore(JACKPOT_BONUS, b.x, b.y - 40, 0xffb31f);
+    else this.addScore(JACKPOT_BONUS, TABLE.W / 2, TABLE.H / 2, 0xffb31f);
     this.triggerJackpot();
     this.showBanner('JACKPOT!');
     playSfx('bonus');
@@ -693,6 +725,14 @@ export class PlayScene extends Phaser.Scene {
     this.musicToggleText = this.add
       .text(0, 0, 'MUSIC ON', { fontFamily: SANS, fontSize: '12px', fontStyle: '900', color: '#ffffff' })
       .setOrigin(0.5);
+    this.audioImportZone = this.add.zone(0, 0, 10, 32).setInteractive({ useHandCursor: true }).setDepth(481);
+    this.audioImportZone.on('pointerup', () => this.pickCustomMusic());
+    this.audioImportText = this.add
+      .text(0, 0, 'IMPORT AUDIO FILE', { fontFamily: SANS, fontSize: '11px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0.5);
+    this.audioImportNote = this.add
+      .text(0, 0, 'WAV · MP3 · OGG · MP4', { fontFamily: SANS, fontSize: '8px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0.5);
     this.musicPrevBg.on('pointerdown', () => {
       unlockAudio();
       unlockMusic();
@@ -735,6 +775,9 @@ export class PlayScene extends Phaser.Scene {
       this.musicNextIcon,
       this.musicToggleZone,
       this.musicToggleText,
+      this.audioImportZone,
+      this.audioImportText,
+      this.audioImportNote,
       this.audioCloseBg,
       this.audioCloseIcon
     ]);
@@ -798,7 +841,7 @@ export class PlayScene extends Phaser.Scene {
     const w = this.lay.width;
     const h = this.lay.height;
     const pw = Math.min(340, w - 20);
-    const ph = Math.min(338, h - 16);
+    const ph = Math.min(386, h - 16);
     const px = w / 2 - pw / 2;
     const py = h / 2 - ph / 2;
     this.audioBlocker.setSize(w, h);
@@ -867,10 +910,11 @@ export class PlayScene extends Phaser.Scene {
     }
     this.audioMuteText.setPosition(bx + bw / 2, by + bh / 2).setText(muted ? 'MUTED' : 'SOUND ON');
 
-    // music selector: fifteen tunes, pick and switch them here
+    // music selector: fifteen tunes plus an optional imported audio track
     const ms = getMusicSettings();
     const mTop = py + 118;
-    const mH = 150;
+    const mH = Math.max(150, Math.min(196, ph - 184));
+    const compact = mH < 170;
     g.fillStyle(0x03041a, 0.85);
     g.fillRoundedRect(bx, mTop + 4, bw, mH, 14);
     g.fillStyle(0x0a0c28, 0.92);
@@ -884,7 +928,7 @@ export class PlayScene extends Phaser.Scene {
     this.musicGenre.setPosition(bx + 12, mTop + 62).setText(ms.genre);
 
     const mcs = 32;
-    const cy2 = mTop + mH - 34;
+    const cy2 = mTop + (compact ? 88 : 104);
     this.musicPrevBg.setPosition(bx + 14 + mcs / 2, cy2).setDisplaySize(mcs, mcs);
     this.musicPrevIcon
       .setPosition(bx + 14 + mcs / 2, cy2)
@@ -911,6 +955,76 @@ export class PlayScene extends Phaser.Scene {
       .setPosition(tx, cy2 - 1)
       .setText(ms.playing ? 'MUSIC ON' : 'MUSIC OFF')
       .setFontSize(tw < 90 ? 10 : 12);
+
+    // import an audio file (WAV / MP3 / OGG / MP4) as an extra music track
+    const iby = cy2 + (compact ? 19 : 22);
+    const ibh = compact ? 26 : 30;
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(bx, iby + 3, bw, ibh, 16);
+    g.fillStyle(0x141a44, 0.96);
+    g.fillRoundedRect(bx, iby, bw, ibh, 16);
+    g.lineStyle(2, 0x2ee6ff, 0.9);
+    g.strokeRoundedRect(bx, iby, bw, ibh, 16);
+    this.audioImportZone.setPosition(bx + bw / 2, iby + ibh / 2).setSize(bw, ibh);
+    if (this.audioImportZone.input && this.audioImportZone.input.hitArea) {
+      this.audioImportZone.input.hitArea.setSize(bw, ibh);
+    }
+    this.audioImportText
+      .setPosition(bx + bw / 2, iby + ibh / 2 - 1)
+      .setText(ms.hasCustom ? 'CHANGE AUDIO FILE' : 'IMPORT AUDIO FILE')
+      .setFontSize(bw < 190 || compact ? 9 : 11);
+    this.audioImportNote
+      .setPosition(bx + bw / 2, mTop + mH - (compact ? 9 : 10))
+      .setFontSize(bw < 220 || compact ? 7 : 8)
+      .setText(this.audioImportMsg || 'WAV · MP3 · OGG · MP4')
+      .setColor(this.audioImportMsg ? this.audioImportMsgColor : '#8fa2ff');
+  }
+
+  pickCustomMusic() {
+    if (this.customAudioBusy) return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.wav,.mp3,.ogg,.oga,.m4a,.mp4,audio/*,video/mp4';
+    input.style.position = 'fixed';
+    input.style.left = '-9999px';
+    input.style.top = '0';
+    document.body.appendChild(input);
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      this.customAudioBusy = true;
+      unlockAudio();
+      this.setAudioImportMessage('IMPORTING AUDIO…', '#2ee6ff', 0);
+      try {
+        const res = await importCustomMusic(file);
+        if (res && res.ok) this.setAudioImportMessage(`LOADED: ${res.name}`, '#4dffb8', 3200);
+        else this.setAudioImportMessage((res && res.error) || 'Could not import that audio.', '#ff8ac8', 3600);
+      } catch (e) {
+        this.setAudioImportMessage('Could not import that audio.', '#ff8ac8', 3600);
+      }
+      this.customAudioBusy = false;
+      if (this.audioPanelOpen) this.refreshAudioPanel();
+    });
+    input.click();
+  }
+
+  setAudioImportMessage(text, color = '#8fa2ff', duration = 0) {
+    this.audioImportMsg = text || '';
+    this.audioImportMsgColor = color || '#8fa2ff';
+    if (this.audioImportTimer) {
+      clearTimeout(this.audioImportTimer);
+      this.audioImportTimer = null;
+    }
+    if (duration > 0) {
+      this.audioImportTimer = setTimeout(() => {
+        this.audioImportTimer = null;
+        this.audioImportMsg = '';
+        this.audioImportMsgColor = '#8fa2ff';
+        if (this.audioPanelOpen) this.refreshAudioPanel();
+      }, duration);
+    }
+    if (this.audioPanelOpen) this.refreshAudioPanel();
   }
 
   // ---------- attract / start screen ----------
@@ -1256,6 +1370,7 @@ export class PlayScene extends Phaser.Scene {
     this.jackpotCombo = 0;
     this.jackpotTimer = 0;
     this.jackpotCooldown = 0;
+    this.resetMultiballState();
     if (this.sparkGfx) this.sparkGfx.clear();
     if (this.lightShowGfx) this.lightShowGfx.clear();
     this.setupMissions();
@@ -1281,6 +1396,7 @@ export class PlayScene extends Phaser.Scene {
     this.padPrev = { a: true, y: true };
     this.prevFlip = { L: false, R: false };
     this.sfxTimes.clear();
+    this.resetMultiballState();
     this.releaseJoystick();
     if (this.hud) this.hud.resetFeatures();
     this.refreshHud();
@@ -1301,16 +1417,18 @@ export class PlayScene extends Phaser.Scene {
   applyBallLook() {
     const def = this.ball;
     if (!def) return;
-    if (this.ballImg) this.ballImg.setTexture(`ball-${def.id}`);
-    if (this.ballGlow) {
-      this.ballGlow.setTint(def.glow ?? 0x7fe8ff);
-      const gs = def.glowScale ?? 76;
-      this.ballGlow.setDisplaySize(gs, gs);
-      this.ballGlowBase = def.glowAlpha ?? 0.42;
+    const glow = def.glow ?? 0x7fe8ff;
+    const gs = def.glowScale ?? 76;
+    this.ballGlowBase = def.glowAlpha ?? 0.42;
+    if (this.ballVisuals) {
+      for (const v of this.ballVisuals) {
+        v.img.setTexture(`ball-${def.id}`);
+        v.glow.setTint(glow).setDisplaySize(gs, gs);
+        v.bloom.setTint(glow);
+        v.reflect.setTint(glow);
+      }
     }
-    if (this.ballBloom) this.ballBloom.setTint(def.glow ?? 0x7fe8ff);
-    if (this.ballReflect) this.ballReflect.setTint(def.glow ?? 0x7fe8ff);
-    if (this.hud && this.hud.setBallTint) this.hud.setBallTint(def.glow ?? 0x7fe8ff);
+    if (this.hud && this.hud.setBallTint) this.hud.setBallTint(glow);
     if (this.startBallImg) this.refreshStartScreen();
     this.trail = [];
   }
@@ -1544,16 +1662,30 @@ export class PlayScene extends Phaser.Scene {
     this.viewHalf = Math.min(TABLE.H / 2, this.camSpan / 2 / z);
   }
 
-  // Scrolls the table so the camera sits ahead of the ball along its direction
-  // of travel (with a downward bias so the flippers scroll into view early).
-  // The camera follows faster at speed, zooms out when the ball is very fast
-  // so both the ball and the flippers stay framed, and never lets the ball
+  // The lowest live ball is the one nearest the drain, so the camera and
+  // effect callouts focus on it while a multiball is running.
+  focusBall() {
+    const balls = (this.sim && this.sim.balls) || [];
+    let best = null;
+    for (const b of balls) {
+      if (!b.active) continue;
+      if (!best || b.y > best.y) best = b;
+    }
+    if (best) return best;
+    return (this.sim && this.sim.ball) || null;
+  }
+
+  // Scrolls the table so the camera sits ahead of the focus ball along its
+  // direction of travel (with a downward bias so the flippers scroll into view
+  // early). It follows faster at speed, zooms out when the ball is very fast
+  // or several multiball balls are spread apart, and never lets the focus ball
   // leave the visible play area.
   updateCamera(dt) {
     if (!this.lay) return;
     const area = this.lay.area;
-    const b = this.sim.ball;
-    const playing = this.state === 'play' && b.active;
+    const live = this.sim && this.sim.balls ? this.sim.balls.filter((b) => b.active) : [];
+    const b = this.focusBall();
+    const playing = this.state === 'play' && !!b && b.active;
     const speed = playing ? Math.hypot(b.vx, b.vy) : 0;
 
     // Dynamic zoom: pull back as the ball speeds up, ease back in when slow.
@@ -1561,6 +1693,21 @@ export class PlayScene extends Phaser.Scene {
     if (playing) {
       const fast = Phaser.Math.Clamp((speed - 550) / 1350, 0, 1);
       zoomTarget = 1 - fast * 0.42;
+    }
+    let spanMin = 0;
+    let spanMax = 0;
+    if (playing && live.length > 1) {
+      spanMin = Infinity;
+      spanMax = -Infinity;
+      for (const ball of live) {
+        if (ball.y < spanMin) spanMin = ball.y;
+        if (ball.y > spanMax) spanMax = ball.y;
+      }
+      // Pull back so every live multiball stays in the vertical frame.
+      const span = spanMax - spanMin + 280;
+      const viewAtFit = this.camSpan / this.baseZoom;
+      const fitFactor = Phaser.Math.Clamp(viewAtFit / Math.max(1, span), 0.5, 1);
+      zoomTarget = Math.min(zoomTarget, fitFactor);
     }
     if (dt > 0) {
       const zoomRate = zoomTarget < this.zoomFactor ? 9 : 3.2;
@@ -1575,18 +1722,22 @@ export class PlayScene extends Phaser.Scene {
     if (this.state === 'attract') {
       if (minY >= maxY) target = TABLE.H / 2;
       else target = minY + (0.5 + 0.5 * Math.sin((this.attractPhase || 0) * 0.45)) * (maxY - minY);
-    } else if (b.active) {
-      const lead = 60 + Phaser.Math.Clamp(b.vy * 0.55, -260, 520);
-      target = b.y + lead;
+    } else if (playing) {
+      if (live.length > 1) {
+        target = (spanMin + spanMax) / 2 + Phaser.Math.Clamp(b.vy * 0.15, -80, 100);
+      } else {
+        const lead = 60 + Phaser.Math.Clamp(b.vy * 0.55, -260, 520);
+        target = b.y + lead;
 
-      // When the ball is moving very fast, favour a camera position that
-      // frames the flippers as well as the ball whenever both can fit.
-      const flipperY = TABLE.flippers.L.py;
-      if (playing && speed > 800 && b.y < flipperY) {
-        const m = Math.min(70, viewHalf * 0.2);
-        const lo = Math.max(b.y + m - viewHalf, flipperY + m - viewHalf, minY);
-        const hi = Math.min(b.y - m + viewHalf, flipperY - m + viewHalf, maxY);
-        if (lo <= hi) target = Phaser.Math.Clamp(target, lo, hi);
+        // When the ball is moving very fast, favour a camera position that
+        // frames the flippers as well as the ball whenever both can fit.
+        const flipperY = TABLE.flippers.L.py;
+        if (speed > 800 && b.y < flipperY) {
+          const m = Math.min(70, viewHalf * 0.2);
+          const lo = Math.max(b.y + m - viewHalf, flipperY + m - viewHalf, minY);
+          const hi = Math.min(b.y - m + viewHalf, flipperY - m + viewHalf, maxY);
+          if (lo <= hi) target = Phaser.Math.Clamp(target, lo, hi);
+        }
       }
     }
     if (minY >= maxY) target = TABLE.H / 2;
@@ -1598,8 +1749,8 @@ export class PlayScene extends Phaser.Scene {
       this.camY += (target - this.camY) * (1 - Math.exp(-dt * follow));
     }
 
-    // Hard guarantee: the ball stays inside the visible band, with a safety
-    // margin wherever the table bounds allow one.
+    // Hard guarantee: the focus ball stays inside the visible band, with a
+    // safety margin wherever the table bounds allow one.
     if (playing) {
       const safety = Math.min(60, viewHalf * 0.22);
       const lo = Math.max(minY, b.y + safety - viewHalf);
@@ -1792,8 +1943,9 @@ export class PlayScene extends Phaser.Scene {
 
     // Gamepad: left trigger flips left, right trigger flips right, A launches
     // the ball, Y tilts the table.
+    const ballInLane = this.sim.balls.some((b) => b.active && b.inLane);
     const pad = this.readGamepad();
-    if (pad.a && !this.padPrev.a && this.sim.ball.inLane) {
+    if (pad.a && !this.padPrev.a && ballInLane) {
       this.sim.plunger = Math.max(this.sim.plunger, 0.92);
       haptic('tick');
     }
@@ -1813,7 +1965,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.sim.setFlipper('L', left);
     this.sim.setFlipper('R', right);
-    this.sim.plungerHeld = plunge && this.sim.ball.inLane;
+    this.sim.plungerHeld = plunge && ballInLane;
 
     this.sim.update(dt * (SPEED_SCALES[this.gameSpeed] || 1));
     if (this.sim.plungerReleased) {
@@ -1920,8 +2072,8 @@ export class PlayScene extends Phaser.Scene {
     this.addShake(5.5, 0.45);
     this.showBanner('JACKPOT!');
     haptic('bumper');
-    const b = this.sim.ball;
-    if (b.active) this.spawnSparks(b.x, b.y, 0xfff3b0, 18, 560);
+    const b = this.focusBall();
+    if (b && b.active) this.spawnSparks(b.x, b.y, 0xfff3b0, 18, 560);
     const cy = this.camY ?? TABLE.H / 2;
     const half = this.viewHalf ?? TABLE.H / 2;
     for (const view of this.blockViews) {
@@ -2138,6 +2290,10 @@ export class PlayScene extends Phaser.Scene {
         this.jackpotCombo = 0;
       }
     }
+    if (this.bumperComboTimer > 0 && !sim.paused) {
+      this.bumperComboTimer = Math.max(0, this.bumperComboTimer - dt);
+      if (this.bumperComboTimer <= 0) this.bumperCombo = 0;
+    }
 
     this.updateCamera(dt);
     if (this.tiltOffset !== 0) this.tableRoot.x -= this.tiltOffset * 120;
@@ -2157,6 +2313,7 @@ export class PlayScene extends Phaser.Scene {
     this.drawPlayfieldFx(time, camY - halfView - 80, camY + halfView + 80);
 
     // blocks: hit flashes, spinner rotation, dropped targets, lit lanes
+    this.syncMultiballTargets();
     this.blockViews.forEach((view, i) => view.update(sim.rt[i], time));
 
     // flippers
@@ -2186,17 +2343,18 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
-    // One-way gate lever across the top of the launch lane: the ball lifts it
-    // on the way out and it stops the ball dropping back to the plunger.
+    // One-way gate lever across the top of the launch lane: a ball lifts it
+    // on the way out and it stops a ball dropping back to the plunger.
     const gate = LANE_GATE;
-    const gb = sim.ball;
-    const gateHeld =
-      gb.active &&
-      gb.vy < -40 &&
-      gb.x > TABLE.lane.x0 - 24 &&
-      gb.x < TABLE.lane.x1 + 16 &&
-      gb.y > gate.y1 - 90 &&
-      gb.y < gate.y1 + 160;
+    const gateHeld = sim.balls.some(
+      (ball) =>
+        ball.active &&
+        ball.vy < -40 &&
+        ball.x > TABLE.lane.x0 - 24 &&
+        ball.x < TABLE.lane.x1 + 16 &&
+        ball.y > gate.y1 - 90 &&
+        ball.y < gate.y1 + 160
+    );
     this.gateOpen += ((gateHeld ? 1 : 0) - this.gateOpen) * Math.min(1, dt * 16);
     const hingeX = gate.x2;
     const hingeY = gate.y2;
@@ -2240,57 +2398,69 @@ export class PlayScene extends Phaser.Scene {
       g.fillCircle(498, yR, 6);
     }
 
-    // ball
-    const b = sim.ball;
-    const show = b.active && this.state === 'play';
-    if (this.hud) {
-      this.hud.setBallMotion(show ? Math.min(1, Math.hypot(b.vx, b.vy) / 1100) : 0);
-    }
-    this.ballImg.setVisible(show).setPosition(b.x, b.y);
-    this.ballGlow.setVisible(show).setPosition(b.x, b.y);
-    this.ballBloom.setVisible(show).setPosition(b.x, b.y);
-    this.ballReflect.setVisible(show).setPosition(b.x, b.y + 15);
-    if (show) {
-      const spd = Math.hypot(b.vx, b.vy);
+    // balls: one visual set per live ball, all using the selected ball's look
+    const activeBalls = sim.balls.filter((ball) => ball.active);
+    const showBalls = this.state === 'play';
+    let fastest = 0;
+    let laneBall = null;
+    for (let i = 0; i < this.ballVisuals.length; i++) {
+      const v = this.ballVisuals[i];
+      const ball = activeBalls[i];
+      const show = showBalls && !!ball;
+      v.img.setVisible(show);
+      v.glow.setVisible(show);
+      v.bloom.setVisible(show);
+      v.reflect.setVisible(show);
+      if (!show) continue;
+      const spd = Math.hypot(ball.vx, ball.vy);
+      if (spd > fastest) fastest = spd;
+      v.img.setPosition(ball.x, ball.y);
+      v.glow.setPosition(ball.x, ball.y);
+      v.bloom.setPosition(ball.x, ball.y);
+      v.reflect.setPosition(ball.x, ball.y + 15);
       const base = this.ballGlowBase ?? 0.42;
       let alpha = base * 0.85 + Math.min(0.3, spd / 6000);
       if (this.ball.id === 'neon') alpha += 0.12 * Math.sin(time / 140);
-      this.ballGlow.setAlpha(Math.max(0, Math.min(0.95, alpha)));
-      this.ballBloom.setAlpha(
+      v.glow.setAlpha(Math.max(0, Math.min(0.95, alpha)));
+      v.bloom.setAlpha(
         Math.max(0, Math.min(0.35, 0.08 + spd / 9000 + 0.025 * Math.sin(time / 320)))
       );
-      this.ballReflect.setAlpha(0.16 + Math.min(0.12, spd / 11000));
+      v.reflect.setAlpha(0.16 + Math.min(0.12, spd / 11000));
       if (this.ball.id === 'rainbow') {
         const col = Phaser.Display.Color.HSVToRGB(((time % 2400) / 2400 + 0.3) % 1, 0.85, 1);
-        this.ballGlow.setTint(col.color);
-        this.ballBloom.setTint(col.color);
-        this.ballReflect.setTint(col.color);
+        v.glow.setTint(col.color);
+        v.bloom.setTint(col.color);
+        v.reflect.setTint(col.color);
       }
+      if (ball.inLane && !laneBall) laneBall = ball;
+      if (this.ball.trail === 'spark' && spd > 140) {
+        for (let k = 0; k < 2; k++) {
+          this.trail.push({
+            x: ball.x + (Math.random() - 0.5) * 10,
+            y: ball.y + (Math.random() - 0.5) * 10,
+            vx: (Math.random() - 0.5) * 50 - ball.vx * 0.04,
+            vy: (Math.random() - 0.5) * 50 - ball.vy * 0.04,
+            life: 1
+          });
+        }
+        if (this.trail.length > 90) this.trail.splice(0, this.trail.length - 90);
+      }
+    }
+    if (this.hud) {
+      this.hud.setBallMotion(showBalls ? Math.min(1, fastest / 1100) : 0);
     }
 
     // launch hint: pulses while the ball waits in the lane
-    const waiting = show && b.inLane && !this.launchedOnce;
+    const waiting = showBalls && !!laneBall && !this.launchedOnce;
     this.hintArrow.setVisible(waiting);
     if (waiting) {
       const pulse = 0.55 + 0.45 * Math.sin(time / 160);
       this.hintArrow.setAlpha(pulse);
       this.hintArrow.setDisplaySize(22 + pulse * 6, 22 + pulse * 6);
     }
-    if (!b.inLane) this.launchedOnce = true;
+    if (showBalls && activeBalls.some((ball) => !ball.inLane)) this.launchedOnce = true;
 
     // comet ball spark trail
-    if (this.ball.trail === 'spark' && show && Math.hypot(b.vx, b.vy) > 140) {
-      for (let i = 0; i < 2; i++) {
-        this.trail.push({
-          x: b.x + (Math.random() - 0.5) * 10,
-          y: b.y + (Math.random() - 0.5) * 10,
-          vx: (Math.random() - 0.5) * 50 - b.vx * 0.04,
-          vy: (Math.random() - 0.5) * 50 - b.vy * 0.04,
-          life: 1
-        });
-      }
-      if (this.trail.length > 60) this.trail.splice(0, this.trail.length - 60);
-    }
     if (this.trail.length) {
       for (const p of this.trail) {
         p.life -= dt * 2.4;
@@ -2309,6 +2479,71 @@ export class PlayScene extends Phaser.Scene {
     this.updateSparks(dt);
   }
 
+  // ---------- multiball ----------
+
+  resetMultiballState() {
+    this.multiballToken = (this.multiballToken || 0) + 1;
+    this.multiballPending = 0;
+    this.bumperCombo = 0;
+    this.bumperComboTimer = 0;
+  }
+
+  liveBallCount() {
+    if (!this.sim || !this.sim.balls) return 0;
+    let n = 0;
+    for (const b of this.sim.balls) {
+      if (b.active) n += 1;
+    }
+    return n;
+  }
+
+  canStartMultiball() {
+    if (this.state !== 'play' || !this.sim) return false;
+    if (this.multiballPending > 0) return false;
+    return this.liveBallCount() === 1;
+  }
+
+  // Drop-target banks glow while a completed bank will start multiball.
+  syncMultiballTargets() {
+    if (!this.sim || !this.sim.rt) return;
+    const armed = this.canStartMultiball();
+    const rt = this.sim.rt;
+    for (let i = 0; i < rt.length; i++) {
+      const r = rt[i];
+      if (!r.targets) continue;
+      r.multiballLit = armed && r.targets.length > 1;
+    }
+  }
+
+  startMultiball() {
+    if (!this.canStartMultiball()) return;
+    this.bumperCombo = 0;
+    this.bumperComboTimer = 0;
+    this.multiballPending = 2;
+    const token = ++this.multiballToken;
+    this.showBanner('MULTIBALL!');
+    playSfx('multiball');
+    haptic('impact');
+    this.launchExtraBall(token);
+    this.time.delayedCall(320, () => this.launchExtraBall(token));
+  }
+
+  launchExtraBall(token) {
+    if (token !== this.multiballToken || this.state !== 'play') return;
+    if (this.liveBallCount() < 1) {
+      this.multiballPending = 0;
+      return;
+    }
+    const b = this.sim.spawnExtraBall();
+    if (!b) {
+      this.multiballPending = 0;
+      return;
+    }
+    this.multiballPending = Math.max(0, this.multiballPending - 1);
+    this.spawnSparks(b.x, b.y, 0x2ee6ff, 8, 320);
+    this.refreshHud();
+  }
+
   onBumperHit(i) {
     const b = this.layout.blocks[i];
     this.addScore(b.points, b.x, b.y - 44, b.color);
@@ -2318,6 +2553,16 @@ export class PlayScene extends Phaser.Scene {
     playBlockSound(b);
     haptic('bumper');
     this.progressMission('bumper');
+
+    // A rapid run of bumper hits starts multiball.
+    if (this.bumperComboTimer > 0) this.bumperCombo += 1;
+    else this.bumperCombo = 1;
+    this.bumperComboTimer = BUMPER_COMBO_WINDOW;
+    if (this.bumperCombo >= BUMPER_COMBO_NEEDED) {
+      this.bumperCombo = 0;
+      this.bumperComboTimer = 0;
+      if (this.canStartMultiball()) this.startMultiball();
+    }
   }
 
   onSlingHit(i) {
@@ -2337,8 +2582,15 @@ export class PlayScene extends Phaser.Scene {
     this.progressMission('target');
     const rt = this.sim.rt[i];
     if (rt.targets && rt.targets.length > 1 && rt.targets.every((t) => !t.up)) {
-      setTimeout(() => playSfx('bonus'), 110);
-      this.time.delayedCall(110, () => this.triggerJackpot());
+      if (this.canStartMultiball()) {
+        // Completing a lit drop-target bank starts multiball.
+        this.time.delayedCall(110, () => {
+          if (this.state === 'play' && this.canStartMultiball()) this.startMultiball();
+        });
+      } else {
+        setTimeout(() => playSfx('bonus'), 110);
+        this.time.delayedCall(110, () => this.triggerJackpot());
+      }
     }
   }
 
@@ -2408,13 +2660,15 @@ export class PlayScene extends Phaser.Scene {
   }
 
   addScore(points, wx, wy, colorHex) {
-    this.score += points;
+    const mult = this.liveBallCount() > 1 ? 2 : 1;
+    const awarded = Math.round(points * mult);
+    this.score += awarded;
     this.hud.setScore(this.score);
-    if (this.hud) this.hud.onScore(points);
+    if (this.hud) this.hud.onScore(awarded);
 
     const color = '#' + colorHex.toString(16).padStart(6, '0');
     const t = this.add
-      .text(wx, wy, `+${points}`, {
+      .text(wx, wy, `+${awarded}`, {
         fontFamily: SANS,
         fontSize: '20px',
         fontStyle: '900',
@@ -2449,10 +2703,18 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  onDrain() {
+  onDrain(_ball, remaining = 0) {
     haptic('drain');
     playSfx('drain');
-    if (this.hud) this.hud.ballDrained();
+    if (this.hud) {
+      this.hud.ballDrained();
+      this.hud.setLiveBalls(remaining);
+    }
+    if (remaining > 0) {
+      // Other balls are still in play: multiball continues and no ball is lost.
+      return;
+    }
+    this.resetMultiballState();
     this.addShake(2.2, 0.22);
     this.trail = [];
     this.ballsLeft -= 1;
@@ -2466,8 +2728,10 @@ export class PlayScene extends Phaser.Scene {
     this.sim.paused = true;
     this.time.delayedCall(520, () => {
       if (this.state !== 'play') return;
+      this.resetMultiballState();
       this.sim.resetBall();
       this.launchedOnce = false;
+      this.refreshHud();
       this.showBanner(`BALL ${TOTAL_BALLS - this.ballsLeft + 1}`);
     });
   }
@@ -2475,6 +2739,7 @@ export class PlayScene extends Phaser.Scene {
   refreshHud() {
     this.hud.setScore(this.score);
     this.hud.setBalls(this.ballsLeft, TOTAL_BALLS);
+    if (this.hud.setLiveBalls) this.hud.setLiveBalls(this.liveBallCount());
   }
 
   showBanner(text) {

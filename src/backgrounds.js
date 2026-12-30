@@ -5,6 +5,11 @@
 // reference without copying the whole image into every table slot.
 
 export const MAX_LIBRARY_BACKGROUNDS = 8;
+export const MAX_GIF_BYTES = 800 * 1024;
+
+export function isGifDataUrl(src) {
+  return typeof src === 'string' && /^data:image\/gif[;,]/i.test(src);
+}
 
 export const BUILTIN_BACKGROUNDS = [
   { id: 'stonkies', ref: 'builtin:stonkies', name: 'STONKIES PINBALL' },

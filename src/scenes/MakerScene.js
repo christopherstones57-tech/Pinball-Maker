@@ -19,6 +19,8 @@ import {
 import {
   BUILTIN_BACKGROUNDS,
   MAX_LIBRARY_BACKGROUNDS,
+  MAX_GIF_BYTES,
+  isGifDataUrl,
   addLibraryBackground,
   getLibraryBackground,
   listLibraryBackgrounds,
@@ -3033,7 +3035,7 @@ export class MakerScene extends Phaser.Scene {
     this.bgImportZone = this.add.zone(0, 0, 10, 32).setInteractive({ useHandCursor: true });
     this.bgImportZone.on('pointerup', () => this.pickBackground());
     this.bgImportText = this.add
-      .text(0, 0, '+ IMPORT PHOTO', { fontFamily: SANS, fontSize: '12px', fontStyle: '900', color: '#ffffff' })
+      .text(0, 0, '+ IMPORT PHOTO / GIF', { fontFamily: SANS, fontSize: '12px', fontStyle: '900', color: '#ffffff' })
       .setOrigin(0.5);
     this.bgNoneZone = this.add.zone(0, 0, 10, 32).setInteractive({ useHandCursor: true });
     this.bgNoneZone.on('pointerup', () => this.clearBackground());
@@ -3135,7 +3137,7 @@ export class MakerScene extends Phaser.Scene {
     const libCount = items.length - BUILTIN_BACKGROUNDS.length;
     const hint = libCount
       ? `TAP A BACKGROUND · MY LIBRARY ${libCount}/${MAX_LIBRARY_BACKGROUNDS}`
-      : 'IMPORT A PHOTO TO START YOUR OWN BACKGROUND LIBRARY';
+      : 'IMPORT A PHOTO OR GIF TO START YOUR OWN BACKGROUND LIBRARY';
     this.bgHint.setText(hint).setPosition(px + 16, py + 45);
 
     const footerY = py + ph - footerH + 24;
@@ -3346,7 +3348,7 @@ export class MakerScene extends Phaser.Scene {
   pickBackground() {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/png,image/jpeg,image/jpg';
+    input.accept = 'image/png,image/jpeg,image/jpg,image/gif,.gif';
     input.style.position = 'fixed';
     input.style.left = '-9999px';
     input.style.top = '0';
@@ -3356,22 +3358,56 @@ export class MakerScene extends Phaser.Scene {
       const file = input.files && input.files[0];
       input.remove();
       if (!file) return;
-      if (!/^image\/(png|jpe?g)$/i.test(file.type)) {
-        this.toastMsg('Please choose a PNG or JPG image');
+      const isGif = /gif/i.test(file.type || '') || /\.gif$/i.test(file.name || '');
+      if (!isGif && !/^image\/(png|jpe?g)$/i.test(file.type)) {
+        this.toastMsg('Please choose a PNG, JPG or GIF image');
+        return;
+      }
+      if (isGif && file.size > MAX_GIF_BYTES) {
+        this.toastMsg(`GIF is too large — choose one under ${Math.round(MAX_GIF_BYTES / 1024)} KB`);
         return;
       }
       const reader = new FileReader();
       reader.onerror = () => this.toastMsg('Could not read that file');
       reader.onload = () => {
+        const raw = String(reader.result || '');
         const img = new Image();
         img.onerror = () => this.toastMsg('Could not read that image');
-        img.onload = () => this.setBackgroundFromImage(img, file.name || '');
-        img.src = reader.result;
+        img.onload = () => {
+          if (isGif || isGifDataUrl(raw)) this.setGifBackground(raw, file.name || '');
+          else this.setBackgroundFromImage(img, file.name || '');
+        };
+        img.src = raw;
       };
       reader.readAsDataURL(file);
     });
 
     input.click();
+  }
+
+  // Animated GIF backgrounds are kept as their original data URL so their
+  // frames keep moving when the table is played or edited.
+  setGifBackground(dataUrl, name) {
+    if (!isGifDataUrl(dataUrl) || dataUrl.length > 1200000) {
+      this.toastMsg('Could not use that GIF');
+      return;
+    }
+    this.pushUndo();
+    const added = addLibraryBackground(dataUrl, name);
+    if (added.ok) {
+      this.layout.bg = 'lib:' + added.id;
+    } else {
+      this.layout.bg = dataUrl;
+    }
+    setDraft(this.layout);
+    this.applyBg();
+    this.updateBar();
+    if (this.bgOpen) this.refreshBgPanel();
+    if (added.ok) this.toastMsg(`Added animated "${added.name}" to My Backgrounds — Save to keep it`);
+    else if (added.full) this.toastMsg(`My Backgrounds is full (${MAX_LIBRARY_BACKGROUNDS}) — GIF set on this table only`);
+    else if (added.quota) this.toastMsg('Device storage is full — GIF set on this table only');
+    else this.toastMsg('GIF set as table background — Save to keep it');
+    haptic('tick');
   }
 
   // Bake the picked photo into a playfield-sized image (cover-cropped, stored as
