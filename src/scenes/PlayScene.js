@@ -15,7 +15,14 @@ import { makeBallTextures } from '../ballart.js';
 import { BALLS, getBall, loadBallId, saveBallId } from '../balls.js';
 import { makeUiTextures } from '../uiart.js';
 import { normalizeTableColors, lightenColor, darkenColor } from '../palette.js';
-import { loadActiveLayout, getActiveTableId, getActiveTableName, loadHighScore, saveHighScore } from '../tableData.js';
+import {
+  loadActiveLayout,
+  getActiveTableId,
+  getActiveTableName,
+  highScoreFor,
+  scoreRank,
+  addLeaderboardScore
+} from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
 import { uphillLoopCenter } from '../blocks.js';
 import {
@@ -136,7 +143,8 @@ export class PlayScene extends Phaser.Scene {
     this.players = loadPlayersPref();
     this.gameSpeed = loadSpeedPref();
     this.tableId = getActiveTableId();
-    this.highScore = loadHighScore(this.tableId);
+    this.highScore = highScoreFor(this.tableId);
+    this.initialsEntry = null;
     this.attractPhase = 0;
     this.gateOpen = 0;
     this.audioPanelOpen = false;
@@ -164,7 +172,7 @@ export class PlayScene extends Phaser.Scene {
     makeUiTextures(this);
     registerIcons(
       this,
-      ['arrow-up', 'rotate-ccw', 'rotate-cw', 'pencil-ruler', 'circle-dot', 'x', 'volume-2', 'volume-x'],
+      ['arrow-up', 'rotate-ccw', 'rotate-cw', 'pencil-ruler', 'circle-dot', 'x', 'volume-2', 'volume-x', 'trophy', 'chevron-up', 'chevron-down'],
       96,
       '#ffffff'
     );
@@ -536,12 +544,80 @@ export class PlayScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    // High-score initials entry, shown on Game Over when the score qualifies.
+    this.overNewHigh = this.add
+      .text(0, 0, 'NEW HIGH SCORE!', {
+        fontFamily: SANS,
+        fontSize: '18px',
+        fontStyle: '900',
+        color: '#ffd75e'
+      })
+      .setOrigin(0.5)
+      .setShadow(0, 0, '#ff7a1f', 12, true, true);
+    this.overInitialsLabel = this.add
+      .text(0, 0, 'ENTER INITIALS', {
+        fontFamily: SANS,
+        fontSize: '12px',
+        fontStyle: '800',
+        color: '#8fa2ff'
+      })
+      .setOrigin(0.5);
+    this.overLetters = [];
+    this.overLetterUp = [];
+    this.overLetterDown = [];
+    for (let i = 0; i < 3; i++) {
+      const letter = this.add
+        .text(0, 0, 'A', {
+          fontFamily: MONO,
+          fontSize: '30px',
+          fontStyle: '700',
+          color: '#2ee6ff'
+        })
+        .setOrigin(0.5)
+        .setShadow(0, 0, '#2ee6ff', 10, true, true);
+      const mkArrow = (icon, dir) => {
+        const chip = this.add.image(0, 0, 'ui-chip').setInteractive({ useHandCursor: true });
+        const ic = this.add.image(0, 0, `icon-${icon}`).setTint(0x2ee6ff);
+        chip.on('pointerdown', () => this.changeInitial(i, dir));
+        return { chip, icon: ic };
+      };
+      this.overLetters.push(letter);
+      this.overLetterUp.push(mkArrow('chevron-up', 1));
+      this.overLetterDown.push(mkArrow('chevron-down', -1));
+    }
+    this.overSaveText = this.add
+      .text(0, 0, 'SAVE SCORE', {
+        fontFamily: SANS,
+        fontSize: '15px',
+        fontStyle: '900',
+        color: '#ffffff'
+      })
+      .setOrigin(0.5);
+    this.overSaveZone = this.add.zone(0, 0, 10, 10).setInteractive({ useHandCursor: true });
+    this.overSaveZone.on('pointerdown', () => this.saveInitials());
+    this.overSavedText = this.add
+      .text(0, 0, '', {
+        fontFamily: SANS,
+        fontSize: '13px',
+        fontStyle: '800',
+        color: '#4dffb8'
+      })
+      .setOrigin(0.5);
+
     this.over.add([
       this.overDim,
       this.overPanel,
       this.overTitle,
       this.overCaption,
       this.overScore,
+      this.overNewHigh,
+      this.overInitialsLabel,
+      ...this.overLetters,
+      ...this.overLetterUp.flatMap((a) => [a.chip, a.icon]),
+      ...this.overLetterDown.flatMap((a) => [a.chip, a.icon]),
+      this.overSaveText,
+      this.overSaveZone,
+      this.overSavedText,
       this.overBtn,
       this.overBtnIcon,
       this.overBtnText,
@@ -1109,7 +1185,19 @@ export class PlayScene extends Phaser.Scene {
     this.startAudioIcon = this.add.image(0, 0, 'icon-volume-2').setTint(0xffffff).setDepth(347);
     this.startAudioBg.on('pointerdown', () => this.openAudioPanel());
 
-    this.startRoot.add([this.startDim, this.startPanel, this.startAudioBg, this.startAudioIcon]);
+    // HIGH SCORES button, top-left of the start screen
+    this.startScoresBtn = this.add.container(0, 0);
+    this.startScoresGfx = this.add.graphics();
+    this.startScoresIcon = this.add.image(0, 0, 'icon-trophy').setTint(0xffd75e);
+    this.startScoresText = this.add
+      .text(0, 0, 'HIGH SCORES', { fontFamily: SANS, fontSize: '12px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0, 0.5)
+      .setResolution(2);
+    this.startScoresZone = this.add.zone(0, 0, 10, 34).setInteractive({ useHandCursor: true });
+    this.startScoresZone.on('pointerup', () => this.openLeaderboard());
+    this.startScoresBtn.add([this.startScoresGfx, this.startScoresIcon, this.startScoresText, this.startScoresZone]);
+
+    this.startRoot.add([this.startDim, this.startPanel, this.startAudioBg, this.startAudioIcon, this.startScoresBtn]);
   }
 
   layoutStartScreen() {
@@ -1156,7 +1244,34 @@ export class PlayScene extends Phaser.Scene {
     this.startAudioBg.setPosition(w - 14 - cs / 2, 32).setDisplaySize(cs, cs);
     this.startAudioIcon.setPosition(w - 14 - cs / 2, 32).setDisplaySize(cs * 0.56, cs * 0.56);
 
+    // HIGH SCORES pill button, top-left
+    const hsH = 34;
+    const hsW = Math.round(12 + 18 + 6 + this.startScoresText.width + 14);
+    this.startScoresBtn.setPosition(12 + hsW / 2, 32);
+    const sg = this.startScoresGfx;
+    sg.clear();
+    sg.fillStyle(0x03041a, 0.85);
+    sg.fillRoundedRect(-hsW / 2, -hsH / 2 + 3, hsW, hsH, hsH / 2);
+    sg.fillStyle(0x141a44, 0.95);
+    sg.fillRoundedRect(-hsW / 2, -hsH / 2, hsW, hsH, hsH / 2);
+    sg.lineStyle(2, 0x2ee6ff, 0.9);
+    sg.strokeRoundedRect(-hsW / 2, -hsH / 2, hsW, hsH, hsH / 2);
+    this.startScoresIcon.setDisplaySize(18, 18).setPosition(-hsW / 2 + 12 + 9, 0);
+    this.startScoresText.setPosition(-hsW / 2 + 12 + 18 + 6, 0);
+    this.startScoresZone.setPosition(0, 0).setSize(hsW, hsH);
+    if (this.startScoresZone.input && this.startScoresZone.input.hitArea) {
+      this.startScoresZone.input.hitArea.setSize(hsW, hsH);
+    }
+    if (this.startScoresZone.input) this.startScoresZone.input.enabled = true;
+
     this.refreshStartScreen();
+  }
+
+  openLeaderboard() {
+    if (this.state !== 'attract' || this.pickerOpen || this.audioPanelOpen) return;
+    playSfx('tap');
+    haptic('tick');
+    this.scene.start('Leaderboard');
   }
 
   refreshStartScreen() {
@@ -1353,12 +1468,14 @@ export class PlayScene extends Phaser.Scene {
     this.pickerBlocker.input.enabled = false;
     this.trail = [];
     this.prevFlip = { L: false, R: false };
+    this.initialsEntry = null;
     this.over.setVisible(false);
     this.pauseText.setVisible(false);
     this.banner.setAlpha(0);
     this.setGameChromeVisible(false);
     this.startRoot.setVisible(true);
     this.startBlocker.input.enabled = true;
+    if (this.startScoresZone && this.startScoresZone.input) this.startScoresZone.input.enabled = true;
     this.camY = null;
     this.zoomFactor = 1;
     this.sparks.length = 0;
@@ -1383,6 +1500,7 @@ export class PlayScene extends Phaser.Scene {
     this.state = 'play';
     this.startRoot.setVisible(false);
     this.startBlocker.input.enabled = false;
+    if (this.startScoresZone && this.startScoresZone.input) this.startScoresZone.input.enabled = false;
     this.setGameChromeVisible(true);
     this.score = 0;
     this.ballsLeft = TOTAL_BALLS;
@@ -1838,28 +1956,177 @@ export class PlayScene extends Phaser.Scene {
     pg.lineStyle(2, 0xffffff, 0.14);
     pg.strokeRoundedRect(px + 10, py + 10, pw - 20, 24, 12);
 
-    const scale = Math.min(1, pw / 380);
-    const titleSize = Math.round(36 * scale);
-    this.overTitle.setFontSize(titleSize).setPosition(cx, py + ph * 0.16);
-    this.overCaption.setPosition(cx, py + ph * 0.35);
-    this.overScore.setPosition(cx, py + ph * 0.48);
-    this.overScore.setFontSize(Math.round(46 * scale));
+    const hasHigh = !!this.initialsEntry;
+    const entering = hasHigh && !this.initialsEntry.saved;
+    const saved = hasHigh && this.initialsEntry.saved;
+    const baseK = Math.min(1, pw / 380, ph / 420);
 
-    const btnW = Math.min(240, pw * 0.72);
-    const btnH = btnW * 0.3;
-    const btnY = py + ph * 0.72;
-    this.overBtn.setPosition(cx, btnY).setDisplaySize(btnW, btnH);
+    const buildRows = (kk) => {
+      const ratio = baseK > 0 ? kk / baseK : 1;
+      const s = {
+        titleSize: Math.max(16, Math.round(36 * kk)),
+        scoreSize: Math.max(22, Math.round(46 * kk)),
+        smallSize: Math.max(9, Math.round(13 * kk)),
+        labelSize: Math.max(9, Math.round(12 * kk)),
+        newSize: Math.max(12, Math.round(18 * kk)),
+        hintSize: Math.max(9, Math.round(13 * kk)),
+        saveSize: Math.max(11, Math.round(15 * kk)),
+        slotH: Math.round(Math.max(26, 46 * kk)),
+        arrowSize: Math.round(Math.max(18, 26 * kk)),
+        saveH: Math.round(Math.max(24, 34 * kk)),
+        btnW: Math.min(240, pw * 0.72) * ratio,
+        btnH: 0
+      };
+      s.btnH = Math.max(20, Math.round(s.btnW * 0.3));
+      const rows = [];
+      const push = (kind, h, gap) => rows.push({ kind, h, gap });
+      push('title', s.titleSize * 1.1, 0);
+      push('caption', s.smallSize * 1.25, kk * 8);
+      push('score', s.scoreSize * 1.05, kk * 2);
+      if (hasHigh) push('new', s.newSize * 1.2, kk * 10);
+      if (entering) {
+        push('label', s.labelSize * 1.3, kk * 8);
+        push('up', s.arrowSize, kk * 8);
+        push('slots', s.slotH, kk * 2);
+        push('down', s.arrowSize, kk * 2);
+        push('save', s.saveH, kk * 12);
+      } else if (saved) {
+        push('saved', s.smallSize * 1.3, kk * 10);
+        push('play', s.btnH, kk * 10);
+      } else {
+        push('play', s.btnH, kk * 14);
+      }
+      push('hint', s.hintSize * 1.3, kk * 12);
+      let total = 0;
+      for (const r of rows) total += r.gap + r.h;
+      return { s, rows, total };
+    };
 
-    const iconSize = btnH * 0.62;
-    this.overBtnIcon.setDisplaySize(iconSize, iconSize);
-    const textSize = Math.round(Math.min(22, btnH * 0.6));
-    this.overBtnText.setFontSize(textSize);
-    const textW = this.overBtnText.width;
-    const totalW = iconSize + 10 + textW;
-    this.overBtnIcon.setPosition(cx - totalW / 2 + iconSize / 2, btnY);
-    this.overBtnText.setPosition(cx - totalW / 2 + iconSize + 10, btnY);
+    let built = buildRows(baseK);
+    if (built.total > ph - 12) {
+      const fit = Math.max(0.5, (ph - 12) / built.total);
+      built = buildRows(baseK * fit);
+    }
+    const { s, rows, total } = built;
+    const pos = {};
+    let cursor = py + Math.max(6, (ph - total) / 2);
+    for (const r of rows) {
+      cursor += r.gap;
+      pos[r.kind] = cursor + r.h / 2;
+      cursor += r.h;
+    }
 
-    this.overHint.setPosition(cx, py + ph * 0.88);
+    this.overTitle.setFontSize(s.titleSize).setPosition(cx, pos.title);
+    this.overCaption.setFontSize(s.smallSize).setPosition(cx, pos.caption);
+    this.overScore.setFontSize(s.scoreSize).setPosition(cx, pos.score);
+    this.overNewHigh
+      .setVisible(hasHigh)
+      .setFontSize(s.newSize)
+      .setPosition(cx, hasHigh ? pos.new : pos.score);
+    this.overInitialsLabel
+      .setVisible(entering)
+      .setFontSize(s.labelSize)
+      .setPosition(cx, entering ? pos.label : pos.score);
+
+    // three-letter initials slots with up/down arrow chips
+    const slotGap = Math.round(Math.max(10, 16 * baseK));
+    const slotX = [cx - (s.slotH * 1.05 + slotGap), cx, cx + (s.slotH * 1.05 + slotGap)];
+    const slotY = entering ? pos.slots : pos.score;
+    const slotW = Math.round(s.slotH * 1.05);
+    for (let i = 0; i < 3; i++) {
+      const letter = this.overLetters[i];
+      const active = entering && this.initialsEntry.slot === i;
+      const ch = entering ? this.initialsEntry.letters[i] || 'A' : 'A';
+      letter
+        .setVisible(entering)
+        .setText(ch)
+        .setFontSize(Math.round(s.slotH * 0.64))
+        .setColor(active ? '#2ee6ff' : '#dfe4ff')
+        .setPosition(slotX[i], slotY);
+      const up = this.overLetterUp[i];
+      const down = this.overLetterDown[i];
+      for (const a of [up, down]) {
+        a.chip.setVisible(entering);
+        a.icon.setVisible(entering);
+        if (a.chip.input) a.chip.input.enabled = entering;
+      }
+      if (entering) {
+        up.chip.setDisplaySize(s.arrowSize, s.arrowSize).setPosition(slotX[i], pos.up);
+        up.icon.setDisplaySize(s.arrowSize * 0.56, s.arrowSize * 0.56).setPosition(slotX[i], pos.up);
+        down.chip.setDisplaySize(s.arrowSize, s.arrowSize).setPosition(slotX[i], pos.down);
+        down.icon.setDisplaySize(s.arrowSize * 0.56, s.arrowSize * 0.56).setPosition(slotX[i], pos.down);
+
+        const x0 = slotX[i] - slotW / 2;
+        const y0 = slotY - s.slotH / 2;
+        pg.fillStyle(0x03041a, 0.9);
+        pg.fillRoundedRect(x0, y0, slotW, s.slotH, 8);
+        pg.fillStyle(0x121743, 0.95);
+        pg.fillRoundedRect(x0 + 2, y0 + 2, slotW - 4, s.slotH - 4, 6);
+        pg.lineStyle(active ? 2.5 : 1.5, active ? 0x2ee6ff : 0x6a70b8, 1);
+        pg.strokeRoundedRect(x0, y0, slotW, s.slotH, 8);
+      }
+    }
+
+    // SAVE SCORE button while entering initials
+    if (entering) {
+      const sw = Math.min(230, pw * 0.66);
+      const sx = cx - sw / 2;
+      const sy = pos.save - s.saveH / 2;
+      pg.fillStyle(0x03041a, 0.85);
+      pg.fillRoundedRect(sx, sy + 3, sw, s.saveH, s.saveH / 2);
+      pg.fillStyle(0x123347, 0.96);
+      pg.fillRoundedRect(sx, sy, sw, s.saveH, s.saveH / 2);
+      pg.lineStyle(2, 0x2ee6ff, 0.95);
+      pg.strokeRoundedRect(sx, sy, sw, s.saveH, s.saveH / 2);
+      this.overSaveText.setVisible(true).setFontSize(s.saveSize).setPosition(cx, pos.save);
+      this.overSaveZone.setVisible(true).setPosition(cx, pos.save).setSize(sw, s.saveH);
+      if (this.overSaveZone.input && this.overSaveZone.input.hitArea) {
+        this.overSaveZone.input.hitArea.setSize(sw, s.saveH);
+      }
+      if (this.overSaveZone.input) this.overSaveZone.input.enabled = true;
+    } else {
+      this.overSaveText.setVisible(false);
+      this.overSaveZone.setVisible(false);
+      if (this.overSaveZone.input) this.overSaveZone.input.enabled = false;
+    }
+
+    this.overSavedText
+      .setVisible(saved)
+      .setFontSize(s.smallSize)
+      .setPosition(cx, saved ? pos.saved : pos.score);
+
+    // Play Again button when not entering initials (or after saving)
+    const showPlay = !entering;
+    this.overBtn.setVisible(showPlay);
+    this.overBtnIcon.setVisible(showPlay);
+    this.overBtnText.setVisible(showPlay);
+    if (showPlay) {
+      const btnY = pos.play;
+      const btnW = s.btnW;
+      const btnH = s.btnH;
+      this.overBtn.setPosition(cx, btnY).setDisplaySize(btnW, btnH);
+      const iconSize = btnH * 0.62;
+      this.overBtnIcon.setDisplaySize(iconSize, iconSize);
+      const textSize = Math.round(Math.min(22, Math.max(12, btnH * 0.6)));
+      this.overBtnText.setFontSize(textSize);
+      const textW = this.overBtnText.width;
+      const totalW = iconSize + 10 + textW;
+      this.overBtnIcon.setPosition(cx - totalW / 2 + iconSize / 2, btnY);
+      this.overBtnText.setPosition(cx - totalW / 2 + iconSize + 10, btnY);
+    }
+
+    this.overHint
+      .setFontSize(s.hintSize)
+      .setText(
+        entering
+          ? COARSE
+            ? 'TAP THE ARROWS TO SET INITIALS'
+            : '↑ ↓ LETTERS · ← → SLOT · ENTER SAVES'
+          : COARSE
+            ? 'Tap Play Again for the start screen'
+            : 'Press Space or R for the start screen'
+      )
+      .setPosition(cx, pos.hint);
 
     this.pauseText.setPosition(cx, cy);
     this.banner.setPosition(cx, cy - 10);
@@ -1917,12 +2184,18 @@ export class PlayScene extends Phaser.Scene {
 
     if (this.state === 'gameover') {
       const pad = this.readGamepad();
-      if (
+      const confirmKey =
         Phaser.Input.Keyboard.JustDown(this.cursors.space) ||
         Phaser.Input.Keyboard.JustDown(this.keyEnter) ||
         Phaser.Input.Keyboard.JustDown(this.keyR) ||
-        (pad.a && !this.padPrev.a)
-      ) {
+        (pad.a && !this.padPrev.a);
+      if (this.initialsEntry && !this.initialsEntry.saved) {
+        if (Phaser.Input.Keyboard.JustDown(this.cursors.left)) this.moveInitialSlot(-1);
+        if (Phaser.Input.Keyboard.JustDown(this.cursors.right)) this.moveInitialSlot(1);
+        if (Phaser.Input.Keyboard.JustDown(this.cursors.up)) this.changeInitial(this.initialsEntry.slot, 1);
+        if (Phaser.Input.Keyboard.JustDown(this.cursors.down)) this.changeInitial(this.initialsEntry.slot, -1);
+        if (confirmKey) this.saveInitials();
+      } else if (confirmKey) {
         this.restartGame();
       }
       this.padPrev.a = pad.a;
@@ -2759,9 +3032,15 @@ export class PlayScene extends Phaser.Scene {
   gameOver() {
     this.state = 'gameover';
     playSfx('gameover');
-    if (this.score > this.highScore) {
-      this.highScore = this.score;
-      saveHighScore(this.tableId, this.highScore);
+    const rank = scoreRank(this.tableId, this.score);
+    this.initialsEntry = null;
+    if (rank >= 0) {
+      this.initialsEntry = { letters: ['A', 'A', 'A'], slot: 0, saved: false, rank };
+      this.time.delayedCall(420, () => {
+        if (this.state === 'gameover' && this.initialsEntry) playSfx('highscore');
+      });
+    } else {
+      this.highScore = highScoreFor(this.tableId);
     }
     this.sim.paused = true;
     this.btnHeld.left = false;
@@ -2773,7 +3052,48 @@ export class PlayScene extends Phaser.Scene {
     this.padPrev.y = true;
     this.sim.plungerHeld = false;
     this.overScore.setText(String(this.score));
+    this.overSavedText.setText('');
+    this.layoutOverlays(this.lay);
     this.over.setVisible(true);
+  }
+
+  // Cycle the letter in one of the three initials slots.
+  changeInitial(i, dir) {
+    if (this.state !== 'gameover' || !this.initialsEntry || this.initialsEntry.saved) return;
+    const letters = this.initialsEntry.letters;
+    const code = letters[i].charCodeAt(0) - 65;
+    letters[i] = String.fromCharCode(65 + ((code + dir + 26) % 26));
+    this.initialsEntry.slot = i;
+    playSfx('tap');
+    haptic('tick');
+    this.layoutOverlays(this.lay);
+  }
+
+  moveInitialSlot(dir) {
+    if (!this.initialsEntry || this.initialsEntry.saved) return;
+    this.initialsEntry.slot = (this.initialsEntry.slot + dir + 3) % 3;
+    playSfx('tap');
+    haptic('tick');
+    this.layoutOverlays(this.lay);
+  }
+
+  saveInitials() {
+    if (this.state !== 'gameover' || !this.initialsEntry || this.initialsEntry.saved) return;
+    const angle = typeof this.layout.angle === 'number' ? this.layout.angle : TABLE_ANGLE.default;
+    const res = addLeaderboardScore(this.tableId, {
+      initials: this.initialsEntry.letters.join(''),
+      score: this.score,
+      ball: this.ballId,
+      angle,
+      at: Date.now()
+    });
+    this.initialsEntry.saved = true;
+    this.initialsEntry.rank = res.rank;
+    this.highScore = highScoreFor(this.tableId);
+    playSfx('tap');
+    haptic('impact');
+    this.overSavedText.setText(res.rank >= 0 ? `SAVED · RANK #${res.rank + 1}` : 'SCORE SAVED');
+    this.layoutOverlays(this.lay);
   }
 
   setUserPaused(paused) {
@@ -2797,10 +3117,14 @@ export class PlayScene extends Phaser.Scene {
 
   restartGame() {
     if (this.state !== 'gameover') return;
+    if (this.initialsEntry && !this.initialsEntry.saved) this.saveInitials();
     this.returnToStart();
   }
 
   openMaker() {
+    if (this.state === 'gameover' && this.initialsEntry && !this.initialsEntry.saved) {
+      this.saveInitials();
+    }
     this.btnHeld.left = false;
     this.btnHeld.right = false;
     this.btnHeld.plunge = false;

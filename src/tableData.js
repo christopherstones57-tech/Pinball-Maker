@@ -410,21 +410,110 @@ export function getActiveTableName() {
   return t.name;
 }
 
-export function loadHighScore(tableId) {
+// --- per-table high-score leaderboard ---------------------------------------
+// Each table keeps a local top-ten board instead of a single high score.
+
+export const MAX_SCORES = 10;
+const scoresKey = (id) => `pinballMaker.leaderboard.v1.${id}`;
+const legacyScoreKey = (id) => `pinballMaker.highscore.${id}`;
+
+function cleanScoreInitials(v) {
+  const s = String(v || '')
+    .toUpperCase()
+    .replace(/[^A-Z-]/g, '')
+    .slice(0, 3);
+  return (s || 'AAA').padEnd(3, 'A').slice(0, 3);
+}
+
+function normalizeScores(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((e) => e && typeof e === 'object' && Number.isFinite(Number(e.score)) && Number(e.score) > 0)
+    .map((e) => ({
+      initials: cleanScoreInitials(e.initials),
+      score: Math.round(Number(e.score)),
+      ball: typeof e.ball === 'string' ? e.ball : '',
+      angle: Number.isFinite(Number(e.angle)) ? Number(e.angle) : TABLE_ANGLE.default,
+      at: Number.isFinite(Number(e.at)) ? Number(e.at) : 0
+    }))
+    .sort((a, b) => b.score - a.score || a.at - b.at)
+    .slice(0, MAX_SCORES);
+}
+
+function readScores(tableId) {
   try {
-    const v = parseInt(window.localStorage.getItem(`pinballMaker.highscore.${tableId}`), 10);
-    return Number.isFinite(v) && v > 0 ? v : 0;
+    const raw = window.localStorage.getItem(scoresKey(tableId));
+    if (raw === null) return null;
+    return normalizeScores(JSON.parse(raw));
   } catch (e) {
-    return 0;
+    return null;
   }
 }
 
-export function saveHighScore(tableId, score) {
+function writeScores(tableId, list) {
   try {
-    window.localStorage.setItem(`pinballMaker.highscore.${tableId}`, String(score));
+    window.localStorage.setItem(scoresKey(tableId), JSON.stringify(list));
+    return true;
   } catch (e) {
-    // storage unavailable: high score lasts this session
+    return false;
   }
+}
+
+// The board for a table. A single legacy high score is moved onto the board
+// once so an existing record is not lost.
+export function loadLeaderboard(tableId) {
+  const stored = readScores(tableId);
+  if (stored) return stored;
+  let legacy = 0;
+  try {
+    legacy = parseInt(window.localStorage.getItem(legacyScoreKey(tableId)), 10) || 0;
+  } catch (e) {
+    legacy = 0;
+  }
+  if (legacy > 0) {
+    const seeded = normalizeScores([
+      { initials: '---', score: legacy, ball: '', angle: TABLE_ANGLE.default, at: 0 }
+    ]);
+    writeScores(tableId, seeded);
+    return seeded;
+  }
+  return [];
+}
+
+export function highScoreFor(tableId) {
+  const list = loadLeaderboard(tableId);
+  return list.length ? list[0].score : 0;
+}
+
+// The 0-based place a score would take on the board, or -1 when it does not
+// make the top ten.
+export function scoreRank(tableId, score) {
+  const s = Math.floor(Number(score) || 0);
+  if (s <= 0) return -1;
+  const list = loadLeaderboard(tableId);
+  if (list.length >= MAX_SCORES && s <= list[list.length - 1].score) return -1;
+  const idx = list.findIndex((e) => s > e.score);
+  return idx < 0 ? list.length : idx;
+}
+
+export function addLeaderboardScore(tableId, entry) {
+  const list = loadLeaderboard(tableId);
+  const score = Math.max(0, Math.round(Number(entry && entry.score) || 0));
+  if (score <= 0) return { entries: list, rank: -1 };
+  const item = {
+    initials: cleanScoreInitials(entry.initials),
+    score,
+    ball: typeof entry.ball === 'string' ? entry.ball : '',
+    angle: Number.isFinite(Number(entry.angle)) ? Number(entry.angle) : TABLE_ANGLE.default,
+    at: Number.isFinite(Number(entry.at)) ? Number(entry.at) : Date.now()
+  };
+  const next = [...list, item].sort((a, b) => b.score - a.score || a.at - b.at).slice(0, MAX_SCORES);
+  writeScores(tableId, next);
+  return { entries: next, rank: next.indexOf(item), entry: item };
+}
+
+export function clearLeaderboard(tableId) {
+  writeScores(tableId, []);
 }
 
 export function getTable(id) {
@@ -535,6 +624,8 @@ export function deleteTable(id) {
   }
   try {
     window.localStorage.removeItem(bgKey(removed.id));
+    window.localStorage.removeItem(scoresKey(removed.id));
+    window.localStorage.removeItem(legacyScoreKey(removed.id));
     for (const d of removed.layout.decals || []) {
       window.localStorage.removeItem(decalKey(removed.id, d.id));
     }

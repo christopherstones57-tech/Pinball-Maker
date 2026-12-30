@@ -1,6 +1,6 @@
 # Pinball Maker
 
-Version 0.6.7
+Version 0.6.8
 
 A neon HD pinball game and table builder. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots and drain — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG background before previewing your table instantly. Share any table as a copyable code or JSON file and import one into a free slot.
 
@@ -10,6 +10,7 @@ Everything runs client-side with no build step: plain HTML, CSS, ES modules and 
 
 - **Play** — launch the steel ball with the plunger, work the left and right flippers, score on glowing bumpers, slingshots, drop targets, spinners, rollovers and rails, with three balls per game, pause, and a Game Over screen with Restart. Complete a lit drop-target bank or land a rapid bumper combo to start a two-extra-ball multiball: live balls collide with each other, scoring doubles while more than one ball is live, and a ball is only lost when the last one drains.
 - **Start screen** — an animated attract-mode title screen for every table with flashing lights, ball selector, table angle, 1P/2P choice, high score and a big Play button.
+- **High scores** — every table keeps its own local top-ten leaderboard. A qualifying score asks for three-letter initials on Game Over and is saved with the chosen ball and table angle; the HIGH SCORES button on the start screen opens a full-screen pixel-art leaderboard with gold, silver and bronze top ranks, the newest entry in cyan, a CLEAR SCORES button with confirmation and an empty state.
 - **Pixel scoreboard** — a chunky LED score display with rolling, flashing digits and an animated feature strip (bumpers firing, combo meter, lane lights, a multiball indicator that shows how many balls are live, pixel equalizer).
 - **Neon show** — bloom, streak reflections and glass sheen on the playfield, sparks on bumper hits, a chase light show on start and jackpots, screen shake on hard hits, animated depth backdrop, and a one-way gate that stops the ball falling back to the plunger.
 - **Ball selector** — eight pinballs with their own HD looks and physics: steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow.
@@ -36,6 +37,7 @@ styles/main.css         Page styling
 src/main.js             Phaser game configuration and scene list
 src/table.js            Fixed table geometry and physics constants
 src/tableData.js        Editable layout (bumpers, slingshots, photo), storage
+src/pixelfont.js        5x7 pixel bitmap font for the leaderboard
 src/backgrounds.js      Built-in background backdrops and the player's background library
 src/gif.js              Pure-JS GIF decoder for animated imported pictures
 src/tableShare.js       Table share code / JSON export and import validation
@@ -49,6 +51,8 @@ src/chip.js             Icon chip button helper
 src/layout.js           Responsive layout calculations
 src/scenes/PlayScene.js Playable table scene
 src/scenes/MakerScene.js Table Maker scene
+src/scenes/TablesScene.js Tables screen (saved tables, share and import)
+src/scenes/LeaderboardScene.js Full-screen per-table high-score leaderboard
 src/haptics.js          Haptic effects
 src/icons.js            Lucide symbol textures
 scripts/check-syntax.mjs Syntax check used by CI

@@ -330,6 +330,22 @@ export function playSfx(name) {
     setTimeout(() => playSynth({ pitch: 220, wave: 'triangle', decay: 0.65, sweep: -120, noise: 0.08 }, 0.85), 390);
     return;
   }
+  if (name === 'tap') {
+    // Short button blip for menu and leaderboard taps.
+    playSynth({ pitch: 720, wave: 'square', decay: 0.045, sweep: 90, noise: 0.06 }, 0.42);
+    return;
+  }
+  if (name === 'highscore') {
+    // Bright fanfare when a score makes the table's high-score board.
+    const notes = [659, 784, 988, 1319];
+    notes.forEach((pitch, i) => {
+      setTimeout(() => playSynth({ pitch, wave: 'square', decay: 0.14, sweep: 130, noise: 0.02 }, 0.55), i * 85);
+    });
+    setTimeout(() => {
+      playSynth({ pitch: 1568, wave: 'triangle', decay: 0.32, sweep: 240, noise: 0.03 }, 0.85);
+    }, notes.length * 85);
+    return;
+  }
   const p = EVENT_SFX[name];
   if (p) playSynth(p, name === 'flipper' ? 0.55 : 0.85);
 }

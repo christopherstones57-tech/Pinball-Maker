@@ -1,6 +1,6 @@
 {
   "name": "Pinball Maker",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "entry": "index.html",
   "engine": "phaser 4.2.1",
   "orientation": "any"
