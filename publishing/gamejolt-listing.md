@@ -9,7 +9,9 @@ Build neon HD pinball tables and play them — full block library, custom blocks
 ## Full description
 Pinball Maker is a neon-lit HD pinball game and table builder in one.
 
-**Play** a full-featured pinball table: launch the steel ball with the plunger, work the glowing flippers, and rack up points off flashing bumpers, slingshots, drop targets, spinners, rollover lanes and rails with loops. Each table is two screens high with a camera that follows the ball (looking slightly ahead of it) as it travels the playfield. You get three balls, a live score HUD, pause, and a Game Over screen with an instant Restart. Play vertically or rotate the table for horizontal play, with the built-in joystick, on-screen buttons, keyboard controls and gamepad support (LT / RT flippers, A launch, Y tilt).
+**Play** a full-featured pinball table: launch the ball with the plunger, work the glowing flippers, and rack up points off flashing bumpers, slingshots, drop targets, spinners, rollover lanes and rails with loops. Each table opens with an animated attract-mode start screen showing its name, high score, chosen ball and table angle. Every table is two screens high with a camera that follows the ball (looking slightly ahead of it) as it travels the playfield. You get three balls, an animated pixel LED scoreboard with rolling digits and live feature lights, pause, and a Game Over screen with an instant Restart. Play vertically or rotate the table for horizontal play, with the built-in joystick, on-screen buttons, keyboard controls and gamepad support (LT / RT flippers, A launch, Y tilt).
+
+**Look and sound** are generated in code: 3D-styled glowing bumpers, flippers and cabinet, an animated pixel scoreboard (bumpers firing, combo meter, lit lanes, multiball indicator, pixel equalizer), eight selectable pinballs with their own looks and physics (steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow), a table angle from 3° to 10° that changes how fast the ball plays, and synthesized sound effects for every block and event with editable per-block pitch, waveform, decay, sweep and noise plus master volume and mute.
 
 **Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, rails builder with loops and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, set a PNG or JPG background photo, and hit Play to preview instantly.
 
@@ -23,20 +25,27 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Flippers: `←` / `→`, `A` / `D`, the on-screen buttons, or push the joystick left / right
 - Plunger: hold and release `Space` or push the joystick up
 - Controller: LT = left flipper, RT = right flipper, A = launch ball, Y = tilt
+- Ball selector: `B` or the ball chip in the scoreboard
 - Table Maker: `M`
 - Rotate table (vertical / horizontal): `T`
+- Audio volume / mute: speaker chip in the scoreboard or on the start screen
 - Tables screen: `L`
 - Pause: `P` or `Esc`
 - Restart: `R` or `Space` on Game Over
 
 **Features**
 - Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain
-- HD neon art rendered in code, no external assets required
+- HD neon 3D-styled art rendered in code, no external assets required
 - Full built-in block library with editable settings
 - Custom block creator with its own palette
 - Ramp builder and rails builder with loop-the-loops
 - Up to 5 saved tables with thumbnail previews
 - Two-screens-high tables with a ball-following camera
+- Animated start screen for every table with high score and table angle
+- Eight selectable pinballs with unique HD looks and physics personalities
+- Table angle selector from 3° to 10° with visible tilt
+- Synthesized sound effects for every block and event, with per-block sound editor and master volume / mute
+- Animated pixel LED scoreboard with feature lights that react to play
 - Vertical or horizontal play with joystick, touch and gamepad controls
 - Upload a PNG or JPG as the table background
 - Responsive portrait / landscape layout

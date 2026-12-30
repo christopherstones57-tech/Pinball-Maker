@@ -1,25 +1,35 @@
 // The playable pinball table: physics, HD art, on-screen and keyboard flippers,
 // the plunger, the score HUD, and the game-over screen with restart.
 
-import { TABLE } from '../table.js';
+import { TABLE, TABLE_ANGLE } from '../table.js';
 import { PinballSim } from '../physics.js';
 import { computeLayout, COARSE, setOrientation } from '../layout.js';
 import {
   makeTableBackdrop,
   applyTableBackdrop,
   makeBumperTextures,
-  makeBallTexture,
   makeFlipperTextures,
   flipperOrigin
 } from '../art.js';
+import { makeBallTextures } from '../ballart.js';
+import { BALLS, getBall, loadBallId, saveBallId } from '../balls.js';
 import { makeUiTextures } from '../uiart.js';
-import { loadActiveLayout } from '../tableData.js';
+import { loadActiveLayout, getActiveTableId, getActiveTableName, loadHighScore, saveHighScore } from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
 import { BlockView } from '../blockview.js';
 import { Hud } from '../hud.js';
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
-import { playCustomSound } from '../sfx.js';
+import {
+  playBlockSound,
+  playSfx,
+  playSynth,
+  unlockAudio,
+  getAudioSettings,
+  onAudioChange,
+  setMasterVolume,
+  toggleMuted
+} from '../sfx.js';
 
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
@@ -27,6 +37,23 @@ const BALL_TEX_WORLD = 48;
 const TOTAL_BALLS = 3;
 const CIRCLE_TEX_RING = 92 / 240; // ring radius as a fraction of texture size
 const JOY_STICK_RING = 88 / 240;
+const PLAYERS_KEY = 'pinballMaker.players.v1';
+
+function loadPlayersPref() {
+  try {
+    return window.localStorage.getItem(PLAYERS_KEY) === '2' ? 2 : 1;
+  } catch (e) {
+    return 1;
+  }
+}
+
+function savePlayersPref(n) {
+  try {
+    window.localStorage.setItem(PLAYERS_KEY, String(n));
+  } catch (e) {
+    // storage unavailable
+  }
+}
 
 export class PlayScene extends Phaser.Scene {
   constructor() {
@@ -38,7 +65,7 @@ export class PlayScene extends Phaser.Scene {
     this.score = d.score ?? 0;
     this.ballsLeft = d.balls ?? TOTAL_BALLS;
     this.previewLayout = d.layout || null;
-    this.state = 'play';
+    this.state = d.start === 'play' ? 'play' : 'attract';
     this.userPaused = false;
     this.btnHeld = { left: false, right: false, plunge: false };
     this.joyHeld = { left: false, right: false, plunge: false };
@@ -48,6 +75,22 @@ export class PlayScene extends Phaser.Scene {
     this.tiltCooldown = 0;
     this.pointerActions = new Map();
     this.launchedOnce = false;
+    this.ballId = loadBallId();
+    this.ball = getBall(this.ballId);
+    this.trail = [];
+    this.pickerOpen = false;
+    this.pickerWasPaused = false;
+    this.pickerCards = [];
+    this.players = loadPlayersPref();
+    this.tableId = getActiveTableId();
+    this.highScore = loadHighScore(this.tableId);
+    this.attractPhase = 0;
+    this.audioPanelOpen = false;
+    this.audioSliderDrag = false;
+    this.audioWasPaused = false;
+    this.audioBounds = null;
+    this.prevFlip = { L: false, R: false };
+    this.sfxTimes = new Map();
   }
 
   create() {
@@ -57,39 +100,64 @@ export class PlayScene extends Phaser.Scene {
     makeTableBackdrop(this);
     makeBumperTextures(this, this.layout.blocks);
     makeBlockTextures(this, this.layout.blocks);
-    makeBallTexture(this);
+    makeBallTextures(this);
     makeFlipperTextures(this);
     makeUiTextures(this);
-    registerIcons(this, ['arrow-up', 'rotate-ccw', 'rotate-cw', 'pencil-ruler'], 96, '#ffffff');
+    registerIcons(
+      this,
+      ['arrow-up', 'rotate-ccw', 'rotate-cw', 'pencil-ruler', 'circle-dot', 'x', 'volume-2', 'volume-x'],
+      96,
+      '#ffffff'
+    );
 
     this.cameras.main.setBackgroundColor(0x04051a);
 
-    this.sim = new PinballSim(this.layout);
+    this.sim = new PinballSim(this.layout, this.ball);
     this.sim.onBumperHit = (i) => this.onBumperHit(i);
     this.sim.onSlingHit = (i) => this.onSlingHit(i);
     this.sim.onFlipperHit = () => haptic('flipper');
     this.sim.onDrain = () => this.onDrain();
-    this.sim.onTargetHit = (i) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0xffb31f, 'target');
+    this.sim.onTargetHit = (i) => this.onTargetHit(i);
     this.sim.onSpinnerScore = (i, points) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x4dffb8, 'spinner', points);
     this.sim.onRolloverHit = (i) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x9a6bff, 'rollover');
+    this.sim.onBlockHit = (i, power) => this.onBlockCollision(i, power);
+    this.sim.onLightHit = (i) => {
+      this.playBlockSfxThrottled(i, 140, 0.6);
+      if (this.hud) this.hud.lightLane(i);
+    };
 
     this.buildTable();
     this.hud = new Hud(this);
     this.hud.onMaker = () => this.openMaker();
     this.hud.onRotate = () => this.toggleOrientation();
+    this.hud.onBall = () => this.openBallPicker();
+    this.hud.onAudio = () => this.openAudioPanel();
     this.buildControls();
     this.buildOverlays();
+    this.buildBallPicker();
+    this.buildStartScreen();
+    this.buildAudioPanel();
+    this.applyBallLook();
     this.setupKeys();
+    this.input.on('pointerdown', () => unlockAudio());
+    this.input.keyboard.on('keydown', () => unlockAudio());
+    this.audioUnsub = onAudioChange(() => this.applyAudioUi());
+    this.applyAudioUi();
 
     this.scale.on('resize', this.onResize, this);
     this.events.once('shutdown', () => {
       this.scale.off('resize', this.onResize, this);
       this.input.keyboard.removeAllKeys(true);
+      if (this.audioUnsub) this.audioUnsub();
     });
 
     this.onResize(this.scale.gameSize);
     this.refreshHud();
-    this.showBanner(`BALL ${TOTAL_BALLS - this.ballsLeft + 1}`);
+    if (this.state === 'attract') {
+      this.showStartScreen();
+    } else {
+      this.showBanner(`BALL ${TOTAL_BALLS - this.ballsLeft + 1}`);
+    }
   }
 
   buildTable() {
@@ -139,7 +207,7 @@ export class PlayScene extends Phaser.Scene {
       .setTint(0x7fe8ff)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0.42);
-    this.ballImg = this.add.image(0, 0, 'ball').setDisplaySize(BALL_TEX_WORLD, BALL_TEX_WORLD);
+    this.ballImg = this.add.image(0, 0, `ball-${this.ball.id}`).setDisplaySize(BALL_TEX_WORLD, BALL_TEX_WORLD);
     this.world.add(this.ballGlow);
     this.world.add(this.ballImg);
 
@@ -268,7 +336,7 @@ export class PlayScene extends Phaser.Scene {
       .setDisplaySize(32, 32)
       .setTint(0xffffff);
     this.overBtnText = this.add
-      .text(0, 0, 'RESTART', {
+      .text(0, 0, 'PLAY AGAIN', {
         fontFamily: SANS,
         fontSize: '20px',
         fontStyle: '800',
@@ -276,7 +344,7 @@ export class PlayScene extends Phaser.Scene {
       })
       .setOrigin(0, 0.5);
     this.overHint = this.add
-      .text(0, 0, COARSE ? 'Tap Restart to play again' : 'Press Space or R to play again', {
+      .text(0, 0, COARSE ? 'Tap Play Again for the start screen' : 'Press Space or R for the start screen', {
         fontFamily: SANS,
         fontSize: '14px',
         color: '#b8c2ff'
@@ -324,6 +392,704 @@ export class PlayScene extends Phaser.Scene {
       .setAlpha(0);
   }
 
+  // ---------- audio controls ----------
+
+  applyAudioUi() {
+    const { muted } = getAudioSettings();
+    if (this.hud && this.hud.setAudioMuted) this.hud.setAudioMuted(muted);
+    if (this.startAudioIcon) this.startAudioIcon.setTexture(muted ? 'icon-volume-x' : 'icon-volume-2');
+    if (this.audioPanelOpen) this.refreshAudioPanel();
+  }
+
+  buildAudioPanel() {
+    const D = 480;
+    this.audioBlocker = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive().setDepth(475);
+    this.audioBlocker.input.enabled = false;
+    this.audioRoot = this.add.container(0, 0).setDepth(D).setVisible(false);
+    this.audioBg = this.add.graphics();
+    this.audioTitle = this.add
+      .text(0, 0, 'AUDIO', { fontFamily: SANS, fontSize: '13px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.audioCloseBg = this.add.image(0, 0, 'ui-chip').setInteractive({ useHandCursor: true }).setDepth(482);
+    this.audioCloseIcon = this.add.image(0, 0, 'icon-x').setTint(0xffffff).setDepth(483);
+    this.audioCloseBg.on('pointerdown', () => this.closeAudioPanel());
+    this.audioLabel = this.add
+      .text(0, 0, 'MASTER VOLUME', { fontFamily: SANS, fontSize: '10px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.audioValue = this.add
+      .text(0, 0, '70%', { fontFamily: SANS, fontSize: '14px', fontStyle: '800', color: '#ffffff' })
+      .setOrigin(1, 0.5);
+    this.audioTrackZone = this.add.zone(0, 0, 10, 36).setInteractive({ useHandCursor: true }).setDepth(481);
+    this.audioTrackZone.on('pointerdown', (pointer) => this.startAudioDrag(pointer));
+    this.audioMuteButton = this.add.zone(0, 0, 10, 38).setInteractive({ useHandCursor: true }).setDepth(481);
+    this.audioMuteButton.on('pointerup', () => {
+      unlockAudio();
+      toggleMuted();
+      playSynth({ pitch: 660, wave: 'sine', decay: 0.08, sweep: 120, noise: 0 }, 0.6);
+      haptic('tick');
+      this.refreshAudioPanel();
+    });
+    this.audioMuteText = this.add
+      .text(0, 0, 'SOUND ON', { fontFamily: SANS, fontSize: '13px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0.5);
+    this.audioRoot.add([
+      this.audioBg,
+      this.audioTitle,
+      this.audioLabel,
+      this.audioValue,
+      this.audioTrackZone,
+      this.audioMuteButton,
+      this.audioMuteText,
+      this.audioCloseBg,
+      this.audioCloseIcon
+    ]);
+    this.input.on('pointermove', (pointer) => {
+      if (this.audioSliderDrag) this.dragAudioSlider(pointer);
+    });
+    const endDrag = () => {
+      if (!this.audioSliderDrag) return;
+      this.audioSliderDrag = false;
+      unlockAudio();
+      playSynth({ pitch: 700, wave: 'sine', decay: 0.09, sweep: 120, noise: 0 }, 0.6);
+    };
+    this.input.on('pointerup', endDrag);
+    this.input.on('pointerupoutside', endDrag);
+  }
+
+  openAudioPanel() {
+    if (this.audioPanelOpen) return;
+    if (this.pickerOpen) this.closeBallPicker();
+    this.audioWasPaused = this.sim.paused;
+    this.sim.paused = true;
+    this.audioPanelOpen = true;
+    this.audioRoot.setVisible(true);
+    this.audioBlocker.input.enabled = true;
+    this.refreshAudioPanel();
+    haptic('tick');
+  }
+
+  closeAudioPanel() {
+    if (!this.audioPanelOpen) return;
+    this.audioPanelOpen = false;
+    this.audioSliderDrag = false;
+    this.audioRoot.setVisible(false);
+    this.audioBlocker.input.enabled = false;
+    this.sim.paused = this.audioWasPaused || this.userPaused || this.state !== 'play';
+  }
+
+  audioFromPointer(pointer) {
+    const b = this.audioBounds;
+    if (!b) return getAudioSettings().volume;
+    const t = Math.max(0, Math.min(1, (pointer.x - b.trackX0) / (b.trackX1 - b.trackX0)));
+    return Math.round(t * 20) / 20;
+  }
+
+  startAudioDrag(pointer) {
+    unlockAudio();
+    this.audioSliderDrag = true;
+    setMasterVolume(this.audioFromPointer(pointer));
+  }
+
+  dragAudioSlider(pointer) {
+    setMasterVolume(this.audioFromPointer(pointer));
+  }
+
+  layoutAudioPanel() {
+    if (this.audioPanelOpen) this.refreshAudioPanel();
+  }
+
+  refreshAudioPanel() {
+    if (!this.lay || !this.audioRoot) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    const pw = Math.min(340, w - 20);
+    const ph = Math.min(212, h - 16);
+    const px = w / 2 - pw / 2;
+    const py = h / 2 - ph / 2;
+    this.audioBlocker.setSize(w, h);
+    if (this.audioBlocker.input && this.audioBlocker.input.hitArea) {
+      this.audioBlocker.input.hitArea.setSize(w, h);
+    }
+
+    const { muted, volume } = getAudioSettings();
+    const g = this.audioBg;
+    g.clear();
+    g.fillStyle(0x04051a, 0.76);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 6, pw, ph, 16);
+    g.fillStyle(0x0d0f2e, 0.98);
+    g.fillRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(2, 0x9a6bff, 0.9);
+    g.strokeRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(1, 0x2ee6ff, 0.35);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+    g.lineStyle(1.5, 0xffffff, 0.13);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, 22, 10);
+
+    this.audioTitle.setPosition(px + 16, py + 24);
+    const cs = 28;
+    this.audioCloseBg.setPosition(px + pw - 14 - cs / 2, py + 24).setDisplaySize(cs, cs);
+    this.audioCloseIcon.setPosition(px + pw - 14 - cs / 2, py + 24).setDisplaySize(cs * 0.56, cs * 0.56);
+
+    this.audioLabel.setPosition(px + 18, py + 66);
+    this.audioValue.setPosition(px + pw - 18, py + 66);
+    this.audioValue.setText(`${Math.round(volume * 100)}%`);
+
+    const trackX0 = px + 24;
+    const trackX1 = px + pw - 24;
+    const trackY = py + 98;
+    this.audioBounds = { trackX0, trackX1, trackY };
+    this.audioTrackZone.setPosition(w / 2, trackY).setSize(pw - 36, 36);
+    if (this.audioTrackZone.input && this.audioTrackZone.input.hitArea) {
+      this.audioTrackZone.input.hitArea.setSize(pw - 36, 36);
+    }
+    const kx = trackX0 + volume * (trackX1 - trackX0);
+    g.fillStyle(0x1c2250, 1);
+    g.fillRoundedRect(trackX0, trackY - 4, trackX1 - trackX0, 8, 4);
+    g.fillStyle(0x2ee6ff, 0.9);
+    g.fillRoundedRect(trackX0, trackY - 4, Math.max(6, kx - trackX0), 8, 4);
+    g.fillStyle(0x2ee6ff, 0.25);
+    g.fillCircle(kx, trackY, 18);
+    g.fillStyle(0x2ee6ff, 1);
+    g.fillCircle(kx, trackY, 11);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(kx, trackY, 4.5);
+
+    const bx = px + 18;
+    const bw = pw - 36;
+    const by = py + ph - 60;
+    const bh = 38;
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(bx, by + 4, bw, bh, 19);
+    g.fillStyle(muted ? 0x3a1030 : 0x141a44, 0.95);
+    g.fillRoundedRect(bx, by, bw, bh, 19);
+    g.lineStyle(2, muted ? 0xff3fb4 : 0x2ee6ff, 0.9);
+    g.strokeRoundedRect(bx, by, bw, bh, 19);
+    this.audioMuteButton.setPosition(bx + bw / 2, by + bh / 2).setSize(bw, bh);
+    if (this.audioMuteButton.input && this.audioMuteButton.input.hitArea) {
+      this.audioMuteButton.input.hitArea.setSize(bw, bh);
+    }
+    this.audioMuteText.setPosition(bx + bw / 2, by + bh / 2).setText(muted ? 'MUTED' : 'SOUND ON');
+  }
+
+  // ---------- attract / start screen ----------
+
+  buildStartScreen() {
+    this.startBlocker = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive().setDepth(330);
+    this.startBlocker.input.enabled = false;
+    this.startRoot = this.add.container(0, 0).setDepth(340).setVisible(false);
+    this.startDim = this.add.graphics();
+    this.startPanel = this.add.container(0, 0);
+    this.startArt = this.add.graphics();
+    this.startPanel.add(this.startArt);
+
+    const mkText = (size, color, weight = '800') =>
+      this.add
+        .text(0, 0, '', { fontFamily: SANS, fontSize: `${size}px`, fontStyle: weight, color })
+        .setOrigin(0.5)
+        .setResolution(2);
+
+    this.startBrand = mkText(13, '#8fa2ff').setText('PINBALL MAKER');
+    this.startName = mkText(34, '#ffffff', '900').setShadow(0, 0, '#ff3fb4', 16, true, true);
+
+    this.startBallLabel = mkText(9, '#8fa2ff').setText('BALL').setOrigin(0, 0.5);
+    this.startBallImg = this.add.image(0, 0, `ball-${this.ball.id}`).setDisplaySize(44, 44);
+    this.startBallName = mkText(11, '#ffffff').setOrigin(0, 0.5);
+
+    this.startAngleLabel = mkText(9, '#8fa2ff').setText('TABLE ANGLE').setOrigin(0, 0.5);
+    this.startAngle = mkText(24, '#2ee6ff', '900').setShadow(0, 0, '#2ee6ff', 10, true, true);
+
+    this.startHighLabel = mkText(10, '#8fa2ff').setText('HIGH SCORE').setOrigin(0, 0.5);
+    this.startHigh = mkText(22, '#ffb31f', '900').setOrigin(1, 0.5).setShadow(0, 0, '#ff7a1f', 10, true, true);
+
+    this.startPlayersLabel = mkText(10, '#8fa2ff').setText('PLAYERS').setOrigin(0, 0.5);
+    this.startP1 = mkText(13, '#ffffff', '900').setText('1P');
+    this.startP2 = mkText(13, '#ffffff', '900').setText('2P');
+
+    this.startPlayText = mkText(34, '#ffffff', '900').setText('PLAY').setShadow(0, 0, '#ff3fb4', 16, true, true);
+    this.startHint = mkText(10, '#8fa2ff').setText('ENTER / A TO PLAY');
+
+    this.startPanel.add([
+      this.startBrand,
+      this.startName,
+      this.startBallLabel,
+      this.startBallImg,
+      this.startBallName,
+      this.startAngleLabel,
+      this.startAngle,
+      this.startHighLabel,
+      this.startHigh,
+      this.startPlayersLabel,
+      this.startP1,
+      this.startP2,
+      this.startPlayText,
+      this.startHint
+    ]);
+
+    const zone = (x, y, w, h, onTap) => {
+      const z = this.add.zone(x, y, w, h).setInteractive({ useHandCursor: true }).setDepth(345);
+      z.on('pointerup', onTap);
+      this.startPanel.add(z);
+      return z;
+    };
+    zone(-90, -48, 164, 64, () => this.openBallPicker());
+    zone(48, 63, 66, 30, () => this.setPlayers(1));
+    zone(116, 63, 66, 30, () => this.setPlayers(2));
+    zone(0, 154, 220, 76, () => this.startGame());
+
+    this.startAudioBg = this.add.image(0, 0, 'ui-chip').setInteractive({ useHandCursor: true }).setDepth(346);
+    this.startAudioIcon = this.add.image(0, 0, 'icon-volume-2').setTint(0xffffff).setDepth(347);
+    this.startAudioBg.on('pointerdown', () => this.openAudioPanel());
+
+    this.startRoot.add([this.startDim, this.startPanel, this.startAudioBg, this.startAudioIcon]);
+  }
+
+  layoutStartScreen() {
+    if (!this.lay) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    this.startBlocker.setSize(w, h);
+    if (this.startBlocker.input && this.startBlocker.input.hitArea) {
+      this.startBlocker.input.hitArea.setSize(w, h);
+    }
+    const g = this.startDim;
+    g.clear();
+    g.fillStyle(0x04051a, 0.56);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x04051a, 0.35);
+    g.fillRect(0, 0, w, 64);
+    g.fillRect(0, h - 44, w, 44);
+
+    const s = Math.min((w - 16) / 360, (h - 16) / 470, 1.35);
+    this.startPanel.setPosition(w / 2, h / 2);
+    this.startPanel.setScale(s);
+
+    this.startBrand.setPosition(0, -212);
+    this.startName.setPosition(0, -142);
+    this.startBallLabel.setPosition(-160, -68);
+    this.startBallImg.setPosition(-140, -40).setDisplaySize(44, 44);
+    this.startBallName.setPosition(-108, -40);
+    this.startAngleLabel.setPosition(16, -68);
+    this.startAngle.setPosition(92, -40);
+    this.startHighLabel.setPosition(-160, 15);
+    this.startHigh.setPosition(160, 15);
+    this.startPlayersLabel.setPosition(-160, 63);
+    this.startP1.setPosition(48, 63);
+    this.startP2.setPosition(116, 63);
+    this.startPlayText.setPosition(0, 154);
+    this.startHint.setPosition(0, 214);
+
+    const cs = 40;
+    this.startAudioBg.setPosition(w - 14 - cs / 2, 32).setDisplaySize(cs, cs);
+    this.startAudioIcon.setPosition(w - 14 - cs / 2, 32).setDisplaySize(cs * 0.56, cs * 0.56);
+
+    this.refreshStartScreen();
+  }
+
+  refreshStartScreen() {
+    const name = (getActiveTableName() || 'MY TABLE').toUpperCase();
+    this.startName.setText(name);
+    this.startName.setFontSize(34);
+    if (this.startName.width > 300) {
+      const size = Math.max(15, Math.floor((34 * 300) / this.startName.width));
+      this.startName.setFontSize(size);
+    }
+    const angle = typeof this.layout.angle === 'number' ? this.layout.angle : TABLE_ANGLE.default;
+    this.startAngle.setText(`${angle.toFixed(1)}°`);
+    this.startHigh.setText(this.highScore.toLocaleString ? this.highScore.toLocaleString('en-US') : String(this.highScore));
+    this.startBallImg.setTexture(`ball-${this.ball.id}`).setDisplaySize(44, 44);
+    this.startBallName.setText(this.ball.name);
+    this.startBallName.setFontSize(11);
+    if (this.startBallName.width > 88) this.startBallName.setFontSize(9);
+  }
+
+  drawStartArt(time) {
+    const g = this.startArt;
+    g.clear();
+    const pulse = 0.5 + 0.5 * Math.sin(time / 320);
+
+    // HD title plate
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(-172, -186, 344, 100, 18);
+    g.fillStyle(0x080a24, 0.92);
+    g.fillRoundedRect(-172, -192, 344, 100, 18);
+    g.lineStyle(3, 0xff3fb4, 0.75 + pulse * 0.25);
+    g.strokeRoundedRect(-172, -192, 344, 100, 18);
+    g.lineStyle(1.5, 0x2ee6ff, 0.5);
+    g.strokeRoundedRect(-167, -187, 334, 90, 14);
+
+    // flashing marquee bulbs and moving chase along the title plate
+    const cols = [0x2ee6ff, 0xff3fb4, 0xffb31f, 0x4dffb8, 0x9a6bff];
+    for (let row = 0; row < 2; row++) {
+      const y = row === 0 ? -186 : -98;
+      for (let k = 0; k < 9; k++) {
+        const x = -136 + k * 34;
+        const lit = Math.pow(Math.max(0, Math.sin(time / 180 - k * 0.6 - row * 2.2)), 4);
+        const col = cols[(k + row) % cols.length];
+        g.fillStyle(col, 0.12 + lit * 0.3);
+        g.fillCircle(x, y, 8 + lit * 3);
+        g.fillStyle(col, 0.35 + lit * 0.65);
+        g.fillCircle(x, y, 4 + lit * 1.2);
+        g.fillStyle(0xffffff, lit * 0.85);
+        g.fillCircle(x, y, 1.6 + lit);
+      }
+    }
+
+    // info boxes
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(-172, -76, 166, 64, 12);
+    g.fillRoundedRect(6, -76, 166, 64, 12);
+    g.fillStyle(0x0a0c28, 0.86);
+    g.fillRoundedRect(-172, -80, 166, 64, 12);
+    g.fillRoundedRect(6, -80, 166, 64, 12);
+    g.lineStyle(1.5, 0x3d4388, 0.9);
+    g.strokeRoundedRect(-172, -80, 166, 64, 12);
+    g.strokeRoundedRect(6, -80, 166, 64, 12);
+    g.lineStyle(1, 0xffffff, 0.12);
+    g.strokeRoundedRect(-169, -77, 160, 58, 10);
+    g.strokeRoundedRect(9, -77, 160, 58, 10);
+
+    // high score box
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(-172, 0, 344, 38, 12);
+    g.fillStyle(0x0a0c28, 0.86);
+    g.fillRoundedRect(-172, -4, 344, 38, 12);
+    g.lineStyle(1.5, 0x8a6a1f, 0.9);
+    g.strokeRoundedRect(-172, -4, 344, 38, 12);
+    g.lineStyle(1, 0xffffff, 0.1);
+    g.strokeRoundedRect(-169, -1, 338, 32, 10);
+
+    // players choice
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(-172, 48, 344, 38, 12);
+    g.fillStyle(0x0a0c28, 0.86);
+    g.fillRoundedRect(-172, 44, 344, 38, 12);
+    g.lineStyle(1.5, 0x3d4388, 0.9);
+    g.strokeRoundedRect(-172, 44, 344, 38, 12);
+    for (const [n, bx] of [
+      [1, 48],
+      [2, 116]
+    ]) {
+      const on = this.players === n;
+      g.fillStyle(0x03041a, 0.85);
+      g.fillRoundedRect(bx - 30, 54, 60, 26, 13);
+      g.fillStyle(on ? 0x2ee6ff : 0x151a44, on ? 0.28 : 1);
+      g.fillRoundedRect(bx - 30, 50, 60, 26, 13);
+      g.lineStyle(on ? 2 : 1.5, on ? 0x2ee6ff : 0x4a4f8c, on ? 1 : 0.85);
+      g.strokeRoundedRect(bx - 30, 50, 60, 26, 13);
+    }
+
+    // big pulsing Play button with extruded 3D sides
+    g.lineStyle(10, 0xffb31f, 0.12 + 0.3 * pulse);
+    g.strokeRoundedRect(-110, 116, 220, 76, 38);
+    g.fillStyle(0x03041a, 0.9);
+    g.fillRoundedRect(-110, 123, 220, 76, 38);
+    g.fillStyle(0x1a0f3c, 0.96);
+    g.fillRoundedRect(-110, 116, 220, 76, 38);
+    g.lineStyle(4, 0xff3fb4, 0.8 + pulse * 0.2);
+    g.strokeRoundedRect(-110, 116, 220, 76, 38);
+    g.lineStyle(1.5, 0x2ee6ff, 0.55);
+    g.strokeRoundedRect(-103, 123, 206, 62, 31);
+    g.lineStyle(2, 0xffffff, 0.16);
+    g.strokeRoundedRect(-96, 122, 192, 22, 11);
+  }
+
+  updateStartScreen(time, dt) {
+    this.attractPhase += dt;
+    this.drawStartArt(time);
+    this.startName.setScale(1 + 0.03 * Math.sin(time / 300));
+    this.startName.setAlpha(0.9 + 0.1 * (0.5 + 0.5 * Math.sin(time / 420)));
+    this.startPlayText.setScale(1 + 0.05 * Math.sin(time / 260));
+  }
+
+  updateAttractTable(time) {
+    const t = time / 1000;
+    this.layout.blocks.forEach((b, i) => {
+      const rt = this.sim.rt[i];
+      const phase = t * 2.2 - i * 0.55;
+      const pulse = Math.pow(Math.max(0, Math.sin(phase)), 6);
+      rt.flash = 0.12 + pulse;
+      if (rt.targets) {
+        rt.targets.forEach((tg, j) => {
+          tg.up = true;
+          tg.flash = Math.max(0, Math.sin(phase - j * 0.5)) > 0.86 ? 1 : 0;
+        });
+      }
+      if (rt.angle !== undefined) rt.angle = t * (1 + pulse * 5);
+      if (rt.lit !== undefined) rt.lit = pulse > 0.35;
+    });
+  }
+
+  setPlayers(n) {
+    if (this.players === n) return;
+    this.players = n;
+    savePlayersPref(n);
+    haptic('tick');
+    this.updateStartScreen(this.time.now, 0);
+  }
+
+  setGameChromeVisible(v) {
+    if (this.hud && this.hud.root) this.hud.root.setVisible(v);
+    if (this.btnLeft) {
+      this.btnLeft.setVisible(v);
+      this.btnRight.setVisible(v);
+      this.joyBase.setVisible(v);
+      this.joyKnob.setVisible(v);
+    }
+  }
+
+  showStartScreen() {
+    this.state = 'attract';
+    this.score = 0;
+    this.ballsLeft = TOTAL_BALLS;
+    this.userPaused = false;
+    this.sim.paused = true;
+    this.sim.resetBall();
+    this.pickerOpen = false;
+    this.pickerRoot.setVisible(false);
+    this.pickerBlocker.input.enabled = false;
+    this.trail = [];
+    this.prevFlip = { L: false, R: false };
+    this.over.setVisible(false);
+    this.pauseText.setVisible(false);
+    this.banner.setAlpha(0);
+    this.setGameChromeVisible(false);
+    this.startRoot.setVisible(true);
+    this.startBlocker.input.enabled = true;
+    this.camY = null;
+    this.layoutStartScreen();
+    this.updateStartScreen(this.time.now, 0);
+  }
+
+  startGame() {
+    if (this.state !== 'attract') return;
+    this.state = 'play';
+    this.startRoot.setVisible(false);
+    this.startBlocker.input.enabled = false;
+    this.setGameChromeVisible(true);
+    this.score = 0;
+    this.ballsLeft = TOTAL_BALLS;
+    this.userPaused = false;
+    this.sim.paused = false;
+    this.sim.resetBall();
+    this.trail = [];
+    this.launchedOnce = false;
+    this.camY = null;
+    this.padPrev = { a: true, y: true };
+    this.prevFlip = { L: false, R: false };
+    this.sfxTimes.clear();
+    this.releaseJoystick();
+    if (this.hud) this.hud.resetFeatures();
+    this.refreshHud();
+    this.showBanner('BALL 1');
+    haptic('impact');
+  }
+
+  returnToStart() {
+    if (this.state !== 'gameover') return;
+    this.over.setVisible(false);
+    this.showStartScreen();
+  }
+
+  // ---------- ball selector ----------
+
+  applyBallLook() {
+    const def = this.ball;
+    if (!def) return;
+    if (this.ballImg) this.ballImg.setTexture(`ball-${def.id}`);
+    if (this.ballGlow) {
+      this.ballGlow.setTint(def.glow ?? 0x7fe8ff);
+      const gs = def.glowScale ?? 76;
+      this.ballGlow.setDisplaySize(gs, gs);
+      this.ballGlowBase = def.glowAlpha ?? 0.42;
+    }
+    if (this.hud && this.hud.setBallTint) this.hud.setBallTint(def.glow ?? 0x7fe8ff);
+    if (this.startBallImg) this.refreshStartScreen();
+    this.trail = [];
+  }
+
+  buildBallPicker() {
+    const D = 460;
+    this.pickerBlocker = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive().setDepth(450);
+    this.pickerBlocker.input.enabled = false;
+    this.pickerRoot = this.add.container(0, 0).setDepth(D).setVisible(false);
+    this.pickerDim = this.add.graphics();
+    this.pickerPanel = this.add.graphics();
+    this.pickerTitle = this.add
+      .text(0, 0, 'CHOOSE YOUR BALL', { fontFamily: SANS, fontSize: '15px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0, 0.5)
+      .setShadow(0, 0, '#2ee6ff', 10, true, true);
+    this.pickerCloseBg = this.add.image(0, 0, 'ui-chip').setInteractive({ useHandCursor: true }).setDepth(471);
+    this.pickerCloseIcon = this.add.image(0, 0, 'icon-x').setTint(0xffffff).setDepth(472);
+    this.pickerCloseBg.on('pointerdown', () => this.closeBallPicker());
+    this.pickerRoot.add([this.pickerDim, this.pickerPanel, this.pickerTitle, this.pickerCloseBg, this.pickerCloseIcon]);
+    this.pickerCards = [];
+  }
+
+  layoutBallPicker() {
+    if (!this.lay) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    this.pickerBlocker.setSize(w, h);
+    if (this.pickerBlocker.input && this.pickerBlocker.input.hitArea) this.pickerBlocker.input.hitArea.setSize(w, h);
+
+    const g = this.pickerDim;
+    g.clear();
+    g.fillStyle(0x04051a, 0.8);
+    g.fillRect(0, 0, w, h);
+
+    const land = w > h * 1.1;
+    const cols = land ? 4 : 2;
+    const rows = Math.ceil(BALLS.length / cols);
+    const pad = 12;
+    const gap = 8;
+    const headerH = 44;
+    const maxPW = land ? Math.min(w - 24, 880) : Math.min(w - 16, 440);
+    const maxPH = h - 16;
+    const availH = Math.max(120, maxPH - headerH - pad * 2 - gap * (rows - 1));
+    const ch = Math.max(72, Math.min(104, Math.floor(availH / rows)));
+    const cw = Math.min(Math.floor((maxPW - pad * 2 - gap * (cols - 1)) / cols), Math.floor(ch * 2.35));
+    const pw = cw * cols + gap * (cols - 1) + pad * 2;
+    const ph = ch * rows + gap * (rows - 1) + headerH + pad * 2;
+    const px = Math.round(w / 2 - pw / 2);
+    const py = Math.round(Math.max(8, h / 2 - ph / 2));
+
+    const pg = this.pickerPanel;
+    pg.clear();
+    pg.fillStyle(0x03041a, 0.85);
+    pg.fillRoundedRect(px, py + 6, pw, ph, 18);
+    pg.fillStyle(0x0d0f2e, 0.98);
+    pg.fillRoundedRect(px, py, pw, ph, 18);
+    pg.lineStyle(2, 0x9a6bff, 0.9);
+    pg.strokeRoundedRect(px, py, pw, ph, 18);
+    pg.lineStyle(1, 0x2ee6ff, 0.35);
+    pg.strokeRoundedRect(px + 5, py + 5, pw - 10, ph - 10, 14);
+    pg.lineStyle(1.5, 0xffffff, 0.14);
+    pg.strokeRoundedRect(px + 4, py + 4, pw - 8, 28, 12);
+
+    this.pickerTitle.setPosition(px + 16, py + 23);
+    const cs = 28;
+    this.pickerCloseBg.setPosition(px + pw - 14 - cs / 2, py + 23).setDisplaySize(cs, cs);
+    this.pickerCloseIcon.setPosition(px + pw - 14 - cs / 2, py + 23).setDisplaySize(cs * 0.56, cs * 0.56);
+
+    for (const c of this.pickerCards) c.container.destroy(true);
+    this.pickerCards = [];
+
+    const gridX = px + pad;
+    const gridY = py + headerH + pad;
+    BALLS.forEach((def, i) => {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const x = gridX + cw / 2 + c * (cw + gap);
+      const y = gridY + ch / 2 + r * (ch + gap);
+      this.buildBallCard(def, x, y, cw, ch);
+    });
+  }
+
+  buildBallCard(def, x, y, cw, ch) {
+    const container = this.add.container(x, y);
+    this.pickerRoot.add(container);
+    const g = this.add.graphics();
+    container.add(g);
+
+    const pvD = Math.min(ch - 20, 64);
+    const img = this.add.image(-cw / 2 + 10 + pvD / 2, 2, `ball-${def.id}`).setDisplaySize(pvD, pvD);
+    container.add(img);
+
+    const rx = -cw / 2 + 10 + pvD + 8;
+    const name = this.add
+      .text(rx, -ch / 2 + 16, def.name, { fontFamily: SANS, fontSize: '10px', fontStyle: '800', color: '#ffffff' })
+      .setOrigin(0, 0.5);
+    if (name.width > cw - (rx + cw / 2) - 6) name.setFontSize(8);
+    container.add(name);
+
+    ['SPEED', 'BOUNCE'].forEach((label, i) => {
+      const ly = -ch / 2 + 35 + i * 17;
+      const t = this.add
+        .text(rx, ly, label, { fontFamily: SANS, fontSize: '7px', fontStyle: '800', color: '#8fa2ff' })
+        .setOrigin(0, 0.5);
+      container.add(t);
+    });
+
+    const zone = this.add.zone(0, 0, cw, ch).setInteractive({ useHandCursor: true }).setDepth(470);
+    container.add(zone);
+    zone.on('pointerup', () => this.selectBall(def.id));
+
+    const card = { def, container, g, cw, ch };
+    this.drawBallCard(card);
+    this.pickerCards.push(card);
+  }
+
+  drawBallCard(card) {
+    const { def, g, cw, ch } = card;
+    const selected = def.id === this.ballId;
+    const col = def.glow ?? 0x2ee6ff;
+    g.clear();
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(-cw / 2, -ch / 2 + 4, cw, ch, 12);
+    g.fillStyle(0x0a0c28, selected ? 0.98 : 0.82);
+    g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 12);
+    if (selected) {
+      g.fillStyle(col, 0.14);
+      g.fillRoundedRect(-cw / 2 + 3, -ch / 2 + 3, cw - 6, ch - 6, 9);
+    }
+    g.lineStyle(selected ? 2.5 : 1.5, selected ? col : 0x4a4f8c, selected ? 1 : 0.9);
+    g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 12);
+    g.lineStyle(1, 0xffffff, 0.1);
+    g.strokeRoundedRect(-cw / 2 + 3, -ch / 2 + 3, cw - 6, 14, 7);
+
+    const pvD = Math.min(ch - 20, 64);
+    const rx = -cw / 2 + 10 + pvD + 8;
+    const bw = Math.max(20, cw / 2 + rx - 12);
+    const stats = [
+      [def.stats.speed, 0x2ee6ff],
+      [def.stats.bounce, 0xff3fb4]
+    ];
+    stats.forEach((s, i) => {
+      const by = -ch / 2 + 41 + i * 17;
+      g.fillStyle(0x1c2250, 1);
+      g.fillRoundedRect(rx, by, bw, 5, 2.5);
+      g.fillStyle(s[1], 1);
+      g.fillRoundedRect(rx, by, Math.max(4, bw * s[0]), 5, 2.5);
+    });
+  }
+
+  openBallPicker() {
+    if (this.pickerOpen) return;
+    this.pickerOpen = true;
+    this.pickerWasPaused = this.sim.paused;
+    this.sim.paused = true;
+    this.pickerRoot.setVisible(true);
+    this.pickerBlocker.input.enabled = true;
+    this.layoutBallPicker();
+    haptic('tick');
+  }
+
+  closeBallPicker() {
+    if (!this.pickerOpen) return;
+    this.pickerOpen = false;
+    this.pickerRoot.setVisible(false);
+    this.pickerBlocker.input.enabled = false;
+    this.sim.paused = this.pickerWasPaused || this.userPaused || this.state !== 'play';
+  }
+
+  toggleBallPicker() {
+    if (this.pickerOpen) this.closeBallPicker();
+    else this.openBallPicker();
+  }
+
+  selectBall(id) {
+    this.ballId = id;
+    this.ball = getBall(id);
+    saveBallId(id);
+    this.sim.setBall(this.ball);
+    this.applyBallLook();
+    for (const c of this.pickerCards) this.drawBallCard(c);
+    this.closeBallPicker();
+    haptic('impact');
+  }
+
   setupKeys() {
     this.cursors = this.input.keyboard.createCursorKeys();
     this.keyA = this.input.keyboard.addKey('A');
@@ -334,6 +1100,7 @@ export class PlayScene extends Phaser.Scene {
     this.keyEnter = this.input.keyboard.addKey('ENTER');
     this.keyM = this.input.keyboard.addKey('M');
     this.keyT = this.input.keyboard.addKey('T');
+    this.keyB = this.input.keyboard.addKey('B');
     this.input.keyboard.addCapture('SPACE,UP,DOWN,LEFT,RIGHT');
   }
 
@@ -357,17 +1124,25 @@ export class PlayScene extends Phaser.Scene {
 
     this.layoutControls(lay);
     this.layoutOverlays(lay);
+    if (this.pickerOpen) this.layoutBallPicker();
+    if (this.audioPanelOpen) this.layoutAudioPanel();
+    if (this.state === 'attract' && this.startPanel) this.layoutStartScreen();
   }
 
-  // Scrolls the table so the camera sits slightly ahead of the ball along its
-  // direction of travel, clamped to the ends of the table.
+  // Scrolls the table so the camera sits ahead of the ball along its direction
+  // of travel (with a downward bias so the flippers scroll into view early).
   updateCamera(dt) {
     if (!this.lay) return;
     const area = this.lay.area;
     const b = this.sim.ball;
     let target = TABLE.H - this.viewHalf;
-    if (b.active) {
-      const lead = Phaser.Math.Clamp(b.vy * 0.28, -200, 220);
+    if (this.state === 'attract') {
+      const minY = this.viewHalf;
+      const maxY = TABLE.H - this.viewHalf;
+      if (minY >= maxY) target = TABLE.H / 2;
+      else target = minY + (0.5 + 0.5 * Math.sin((this.attractPhase || 0) * 0.45)) * (maxY - minY);
+    } else if (b.active) {
+      const lead = 60 + Phaser.Math.Clamp(b.vy * 0.55, -260, 520);
       target = b.y + lead;
     }
     const minY = this.viewHalf;
@@ -376,7 +1151,7 @@ export class PlayScene extends Phaser.Scene {
     else target = Phaser.Math.Clamp(target, minY, maxY);
 
     if (this.camY === null || this.camY === undefined) this.camY = target;
-    else this.camY += (target - this.camY) * (1 - Math.exp(-dt * 5));
+    else this.camY += (target - this.camY) * (1 - Math.exp(-dt * 5.5));
 
     const cx = area.x + area.w / 2;
     const cy = area.y + area.h / 2;
@@ -441,12 +1216,16 @@ export class PlayScene extends Phaser.Scene {
 
     const pg = this.overPanel;
     pg.clear();
+    pg.fillStyle(0x03041a, 0.85);
+    pg.fillRoundedRect(px, py + 8, pw, ph, 22);
     pg.fillStyle(0x0d0f2e, 0.97);
     pg.fillRoundedRect(px, py, pw, ph, 22);
     pg.lineStyle(3, 0xff3fb4, 1);
     pg.strokeRoundedRect(px, py, pw, ph, 22);
     pg.lineStyle(1.5, 0x2ee6ff, 0.8);
     pg.strokeRoundedRect(px + 7, py + 7, pw - 14, ph - 14, 16);
+    pg.lineStyle(2, 0xffffff, 0.14);
+    pg.strokeRoundedRect(px + 10, py + 10, pw - 20, 24, 12);
 
     const scale = Math.min(1, pw / 380);
     const titleSize = Math.round(36 * scale);
@@ -477,6 +1256,13 @@ export class PlayScene extends Phaser.Scene {
 
   update(time, delta) {
     const dt = Math.min(delta, 50) / 1000;
+    if (this.hud) this.hud.update(time, dt);
+
+    if (this.audioPanelOpen) {
+      if (Phaser.Input.Keyboard.JustDown(this.keyEsc)) this.closeAudioPanel();
+      this.renderWorld(time, dt);
+      return;
+    }
 
     if (Phaser.Input.Keyboard.JustDown(this.keyM)) {
       this.openMaker();
@@ -485,6 +1271,36 @@ export class PlayScene extends Phaser.Scene {
 
     if (Phaser.Input.Keyboard.JustDown(this.keyT)) {
       this.toggleOrientation();
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.keyB)) {
+      this.toggleBallPicker();
+    }
+
+    if (this.pickerOpen) {
+      if (Phaser.Input.Keyboard.JustDown(this.keyEsc)) this.closeBallPicker();
+      this.renderWorld(time, dt);
+      return;
+    }
+
+    if (this.state === 'attract') {
+      const pad = this.readGamepad();
+      if (
+        Phaser.Input.Keyboard.JustDown(this.keyEnter) ||
+        Phaser.Input.Keyboard.JustDown(this.cursors.space) ||
+        (pad.a && !this.padPrev.a)
+      ) {
+        this.padPrev.a = pad.a;
+        this.padPrev.y = pad.y;
+        this.startGame();
+        return;
+      }
+      this.padPrev.a = pad.a;
+      this.padPrev.y = pad.y;
+      this.updateStartScreen(time, dt);
+      this.updateAttractTable(time);
+      this.renderWorld(time, dt);
+      return;
     }
 
     if (this.state === 'gameover') {
@@ -530,11 +1346,21 @@ export class PlayScene extends Phaser.Scene {
     const right = this.cursors.right.isDown || this.keyD.isDown || this.btnHeld.right || this.joyHeld.right || pad.rt;
     const plunge = this.cursors.space.isDown || this.btnHeld.plunge || this.joyHeld.plunge;
 
+    if (left && !this.prevFlip.L) playSfx('flipper');
+    if (right && !this.prevFlip.R) playSfx('flipper');
+    this.prevFlip.L = left;
+    this.prevFlip.R = right;
+
     this.sim.setFlipper('L', left);
     this.sim.setFlipper('R', right);
     this.sim.plungerHeld = plunge && this.sim.ball.inLane;
 
     this.sim.update(dt);
+    if (this.sim.plungerReleased) {
+      this.sim.plungerReleased = false;
+      playSfx('plunger');
+      if (this.hud) this.hud.ballLaunched();
+    }
     this.renderWorld(time, dt);
   }
 
@@ -614,13 +1440,43 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
+    // attract mode: moving light chase around the dome and walls
+    if (this.state === 'attract') {
+      const t = this.attractPhase || 0;
+      for (let k = 0; k < 16; k++) {
+        const a = Math.PI + (Math.PI * k) / 15;
+        const lit = Math.pow(Math.max(0, Math.sin(t * 5 - k * 0.7)), 5);
+        if (lit < 0.05) continue;
+        const x = 270 + Math.cos(a) * 224;
+        const y = 270 + Math.sin(a) * 224;
+        g.fillStyle(0x7fe8ff, lit * 0.9);
+        g.fillCircle(x, y, 3 + lit * 5);
+      }
+      const yL = 1500 - ((t * 260) % 1150);
+      const yR = 1500 - (((t * 260) + 560) % 1150);
+      g.fillStyle(0xff5ad0, 0.9);
+      g.fillCircle(28, yL, 6);
+      g.fillStyle(0x7fe8ff, 0.9);
+      g.fillCircle(498, yR, 6);
+    }
+
     // ball
     const b = sim.ball;
     const show = b.active && this.state === 'play';
+    if (this.hud) {
+      this.hud.setBallMotion(show ? Math.min(1, Math.hypot(b.vx, b.vy) / 1100) : 0);
+    }
     this.ballImg.setVisible(show).setPosition(b.x, b.y);
     this.ballGlow.setVisible(show).setPosition(b.x, b.y);
     if (show) {
-      this.ballGlow.setAlpha(0.36 + Math.min(0.3, Math.hypot(b.vx, b.vy) / 6000));
+      const base = this.ballGlowBase ?? 0.42;
+      let alpha = base * 0.85 + Math.min(0.3, Math.hypot(b.vx, b.vy) / 6000);
+      if (this.ball.id === 'neon') alpha += 0.12 * Math.sin(time / 140);
+      this.ballGlow.setAlpha(Math.max(0, Math.min(0.95, alpha)));
+      if (this.ball.id === 'rainbow') {
+        const col = Phaser.Display.Color.HSVToRGB(((time % 2400) / 2400 + 0.3) % 1, 0.85, 1);
+        this.ballGlow.setTint(col.color);
+      }
     }
 
     // launch hint: pulses while the ball waits in the lane
@@ -632,33 +1488,92 @@ export class PlayScene extends Phaser.Scene {
       this.hintArrow.setDisplaySize(22 + pulse * 6, 22 + pulse * 6);
     }
     if (!b.inLane) this.launchedOnce = true;
+
+    // comet ball spark trail
+    if (this.ball.trail === 'spark' && show && Math.hypot(b.vx, b.vy) > 140) {
+      for (let i = 0; i < 2; i++) {
+        this.trail.push({
+          x: b.x + (Math.random() - 0.5) * 10,
+          y: b.y + (Math.random() - 0.5) * 10,
+          vx: (Math.random() - 0.5) * 50 - b.vx * 0.04,
+          vy: (Math.random() - 0.5) * 50 - b.vy * 0.04,
+          life: 1
+        });
+      }
+      if (this.trail.length > 60) this.trail.splice(0, this.trail.length - 60);
+    }
+    if (this.trail.length) {
+      for (const p of this.trail) {
+        p.life -= dt * 2.4;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
+      this.trail = this.trail.filter((p) => p.life > 0);
+      for (const p of this.trail) {
+        const a = Math.max(0, Math.min(1, p.life));
+        g.fillStyle(p.life > 0.55 ? 0xfff3b0 : 0xffa53d, a * 0.85);
+        g.fillCircle(p.x, p.y, 1.5 + p.life * 3.5);
+      }
+    }
   }
 
   onBumperHit(i) {
     const b = this.layout.blocks[i];
     this.addScore(b.points, b.x, b.y - 44, b.color);
-    if (b.type === 'custom' && b.sound) playCustomSound(b.sound);
+    if (this.hud) this.hud.fireBumper(i, b.color);
+    playBlockSound(b);
     haptic('bumper');
   }
 
   onSlingHit(i) {
     const s = this.layout.blocks[i];
     this.addScore(s.points, s.x, s.y - 26, s.color ?? 0xff3fb4);
+    if (this.hud) this.hud.fireBumper(i, s.color ?? 0xff3fb4);
+    playBlockSound(s, 0.8);
     haptic('tick');
+  }
+
+  onTargetHit(i) {
+    const b = this.layout.blocks[i];
+    this.onBlockScore(i, b.color ?? 0xffb31f, 'target');
+    const rt = this.sim.rt[i];
+    if (rt.targets && rt.targets.length > 1 && rt.targets.every((t) => !t.up)) {
+      setTimeout(() => playSfx('bonus'), 110);
+    }
   }
 
   onBlockScore(i, colorHex, kind, pointsOverride) {
     const b = this.layout.blocks[i];
     const points = pointsOverride ?? b.points ?? 50;
     this.addScore(points, b.x, b.y - 30, colorHex);
-    if (b.type === 'custom' && b.sound) playCustomSound(b.sound);
+    if (kind === 'rollover' && this.hud) this.hud.lightLane(i);
+    if (kind === 'spinner') this.playBlockSfxThrottled(i, 90, 0.8);
+    else playBlockSound(b);
     if (kind === 'target') haptic('bumper');
     else haptic('tick');
+  }
+
+  playBlockSfxThrottled(i, minMs = 80, level = 1) {
+    const now = this.time ? this.time.now : 0;
+    const last = this.sfxTimes.get(i) ?? -Infinity;
+    if (now - last < minMs) return;
+    this.sfxTimes.set(i, now);
+    playBlockSound(this.layout.blocks[i], level);
+  }
+
+  onBlockCollision(i, power) {
+    const b = this.layout.blocks[i];
+    if (!b) return;
+    const shape = b.type === 'custom' ? b.shape : b.type;
+    if (shape === 'wall' || shape === 'guide' || shape === 'ramp' || shape === 'rails') {
+      this.playBlockSfxThrottled(i, 90, Math.min(1, 0.45 + power / 1400));
+    }
   }
 
   addScore(points, wx, wy, colorHex) {
     this.score += points;
     this.hud.setScore(this.score);
+    if (this.hud) this.hud.onScore(points);
 
     const color = '#' + colorHex.toString(16).padStart(6, '0');
     const t = this.add
@@ -685,6 +1600,9 @@ export class PlayScene extends Phaser.Scene {
 
   onDrain() {
     haptic('drain');
+    playSfx('drain');
+    if (this.hud) this.hud.ballDrained();
+    this.trail = [];
     this.ballsLeft -= 1;
     this.refreshHud();
 
@@ -722,10 +1640,16 @@ export class PlayScene extends Phaser.Scene {
 
   gameOver() {
     this.state = 'gameover';
+    playSfx('gameover');
+    if (this.score > this.highScore) {
+      this.highScore = this.score;
+      saveHighScore(this.tableId, this.highScore);
+    }
     this.sim.paused = true;
     this.btnHeld.left = false;
     this.btnHeld.right = false;
     this.btnHeld.plunge = false;
+    this.prevFlip = { L: false, R: false };
     if (this.joyHeld) this.releaseJoystick();
     this.padPrev.a = true;
     this.padPrev.y = true;
@@ -742,6 +1666,7 @@ export class PlayScene extends Phaser.Scene {
       this.btnHeld.left = false;
       this.btnHeld.right = false;
       this.btnHeld.plunge = false;
+      this.prevFlip = { L: false, R: false };
       if (this.joyHeld) this.releaseJoystick();
       this.padPrev.a = true;
       this.padPrev.y = true;
@@ -754,7 +1679,7 @@ export class PlayScene extends Phaser.Scene {
 
   restartGame() {
     if (this.state !== 'gameover') return;
-    this.scene.restart({ score: 0, balls: TOTAL_BALLS, layout: this.previewLayout });
+    this.returnToStart();
   }
 
   openMaker() {

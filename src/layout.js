@@ -30,7 +30,7 @@ export function computeLayout(width, height, orientation = getOrientation()) {
   const coarse = COARSE;
 
   if (!landscape) {
-    const hud = Math.round(Math.min(84, Math.max(56, height * 0.085)));
+    const hud = Math.round(Math.min(100, Math.max(74, height * 0.105)));
     const bandH = coarse ? Math.round(Math.min(150, Math.max(112, height * 0.17))) : 0;
     const area = { x: 0, y: hud, w: width, h: Math.max(160, height - hud - bandH) };
     return {
@@ -46,7 +46,7 @@ export function computeLayout(width, height, orientation = getOrientation()) {
     };
   }
 
-  const hud = Math.round(Math.min(48, Math.max(36, height * 0.11)));
+  const hud = Math.round(Math.min(64, Math.max(52, height * 0.13)));
   const bandW = coarse ? Math.round(Math.min(132, Math.max(92, width * 0.15))) : 0;
   const area = { x: bandW, y: hud, w: width - bandW, h: Math.max(120, height - hud) };
   return {

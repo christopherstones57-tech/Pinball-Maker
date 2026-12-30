@@ -33,6 +33,14 @@ export class BlockView {
   }
 
   addImg(key, x, y, w, h, ox = 0.5, oy = 0.5) {
+    // a soft drop shadow makes every block sit raised off the playfield
+    const shadow = this.scene.add
+      .image(x + 3, y + 5, key)
+      .setOrigin(ox, oy)
+      .setDisplaySize(w, h)
+      .setTint(0x02030c)
+      .setAlpha(0.42);
+    this.root.add(shadow);
     const img = this.scene.add.image(x, y, key).setOrigin(ox, oy).setDisplaySize(w, h);
     this.root.add(img);
     return img;

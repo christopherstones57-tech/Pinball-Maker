@@ -1,6 +1,6 @@
 # Pinball Maker
 
-Version 0.1.0
+Version 0.3.0
 
 A neon HD pinball game and table builder. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots and drain — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG background photo before previewing your table instantly.
 
@@ -8,10 +8,15 @@ Everything runs client-side with no build step: plain HTML, CSS, ES modules and 
 
 ## Features
 
-- **Play** — launch the steel ball with the plunger, work the left and right flippers, score on bumping neon bumpers and slingshots, three balls per game, a live score HUD, pause, and a Game Over screen with Restart.
-- **Table Maker** — a palette of bumpers and slingshots, drag to place and move with grid snapping, resize bumpers, rotate slingshots, change points and colours, duplicate, delete, undo, clear, Save (becomes the active table) and Play (instant live preview).
+- **Play** — launch the steel ball with the plunger, work the left and right flippers, score on glowing bumpers, slingshots, drop targets, spinners, rollovers and rails, with three balls per game, pause, and a Game Over screen with Restart.
+- **Start screen** — an animated attract-mode title screen for every table with flashing lights, ball selector, table angle, 1P/2P choice, high score and a big Play button.
+- **Pixel scoreboard** — a chunky LED score display with rolling, flashing digits and an animated feature strip (bumpers firing, combo meter, lane lights, multiball indicator, pixel equalizer).
+- **Ball selector** — eight pinballs with their own HD looks and physics: steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow.
+- **Table angle** — set the incline from 3° to 10°; gravity and speeds scale so each angle plays differently, and the table tilts visibly in 3D-styled HD art.
+- **Sound effects** — every block, flipper, plunger, drain, bonus and game over is synthesized with Web Audio, with editable pitch, waveform, decay, sweep and noise per block plus master volume and mute.
+- **Table Maker** — a full block library, custom block creator, ramp and rails builders with loops, drag to place and move with grid snapping, duplicate, delete, undo, clear, Save and Play (instant live preview).
 - **Photo backgrounds** — pick a PNG or JPG from the device in the Maker; it is cover-cropped into the playfield with a dark veil so the neon walls and ball stay readable, and saved with the active table.
-- **Controls** — left/right arrows or A/D (or on-screen buttons) for flippers; hold/release Space (or on-screen Launch) for the plunger; M for the Maker; P/Esc pause; R restart. Touch and keyboard both work everywhere; the on-screen controls appear only on touch screens.
+- **Controls** — left/right arrows or A/D (or on-screen buttons/joystick) for flippers; hold/release Space for the plunger; gamepad LT/RT flippers, A launch, Y tilt; M for the Maker; T rotate table; P/Esc pause; R restart. Touch and keyboard both work everywhere.
 - **Responsive** — fits portrait phones, tablets and wide desktop windows, rotating the table in landscape.
 
 ## Project layout

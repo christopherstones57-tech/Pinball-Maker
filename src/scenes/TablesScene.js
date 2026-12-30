@@ -140,6 +140,10 @@ export class TablesScene extends Phaser.Scene {
     g.fillRect(0, 0, w, h);
     g.fillStyle(0x0b0e2c, 0.95);
     g.fillRect(0, 0, w, 56);
+    g.fillStyle(0xffffff, 0.07);
+    g.fillRect(0, 0, w, 2);
+    g.fillStyle(0x03041a, 0.8);
+    g.fillRect(0, 56, w, 4);
     g.fillStyle(0x2ee6ff, 0.9);
     g.fillRect(0, 54, w / 2, 2);
     g.fillStyle(0xff3fb4, 0.9);
@@ -194,10 +198,14 @@ export class TablesScene extends Phaser.Scene {
     this.cardLayer.add(container);
     const g = this.add.graphics();
     container.add(g);
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(-cw / 2, -ch / 2 + 5, cw, ch, 14);
     g.fillStyle(0x0d0f2e, 0.97);
     g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 14);
     g.lineStyle(2, item.active ? 0x2ee6ff : 0x5a4bb8, item.active ? 1 : 0.85);
     g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 14);
+    g.lineStyle(1, 0xffffff, 0.13);
+    g.strokeRoundedRect(-cw / 2 + 3, -ch / 2 + 3, cw - 6, 16, 8);
     if (item.active) {
       g.fillStyle(0x2ee6ff, 0.1);
       g.fillRoundedRect(-cw / 2 + 3, -ch / 2 + 3, cw - 6, ch - 6, 11);
@@ -287,6 +295,8 @@ export class TablesScene extends Phaser.Scene {
     this.cardLayer.add(container);
     const g = this.add.graphics();
     container.add(g);
+    g.fillStyle(0x03041a, 0.8);
+    g.fillRoundedRect(-cw / 2, -ch / 2 + 5, cw, ch, 14);
     g.fillStyle(0x090b24, 0.75);
     g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 14);
     g.lineStyle(2, 0x353a72, 0.9);
@@ -536,12 +546,16 @@ export class TablesScene extends Phaser.Scene {
     if (this.renameBlocker.input && this.renameBlocker.input.hitArea) {
       this.renameBlocker.input.hitArea.setSize(w, h);
     }
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 6, pw, ph, 16);
     g.fillStyle(0x0d0f2e, 0.98);
     g.fillRoundedRect(px, py, pw, ph, 16);
     g.lineStyle(2, 0x9a6bff, 0.9);
     g.strokeRoundedRect(px, py, pw, ph, 16);
     g.lineStyle(1, 0x2ee6ff, 0.35);
     g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+    g.lineStyle(1.5, 0xffffff, 0.13);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, 22, 10);
 
     this.renameTitle.setPosition(px + 16, py + 24);
     this.renameSave.setSize(34).setPos(px + pw - 16 - 17, py + 24);

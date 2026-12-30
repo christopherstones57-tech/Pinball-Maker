@@ -14,6 +14,7 @@ import {
   localToWorld,
   SPINNER_RADIUS
 } from './blocks.js';
+import { TABLE_ANGLE } from './table.js';
 
 export const GRID = 24;
 export const MAX_TABLES = 5;
@@ -26,6 +27,7 @@ const bgKey = (id) => `pinballMaker.bg.${id}`;
 export function defaultLayout() {
   return {
     bg: null,
+    angle: TABLE_ANGLE.default,
     customBlocks: [],
     blocks: [
       { type: 'bumper', x: 150, y: 400, r: 30, bounce: 0.55, points: 100, color: 0x2ee6ff },
@@ -207,6 +209,10 @@ function readTable(raw) {
   const migrated = migrateLayout(rawLayout) || defaultLayout();
   const layout = { ...(rawLayout || {}), ...migrated };
   if (!Array.isArray(layout.customBlocks)) layout.customBlocks = [];
+  const angle = Number(layout.angle);
+  layout.angle = Number.isFinite(angle)
+    ? Math.max(TABLE_ANGLE.min, Math.min(TABLE_ANGLE.max, angle))
+    : TABLE_ANGLE.default;
   layout.bg = null;
   try {
     layout.bg = window.localStorage.getItem(bgKey(raw.id)) || null;
@@ -249,6 +255,7 @@ function migrateLegacy() {
   }
   const l = layout || defaultLayout();
   if (!Array.isArray(l.customBlocks)) l.customBlocks = [];
+  if (typeof l.angle !== 'number') l.angle = TABLE_ANGLE.default;
   if (!l.bg) l.bg = bg || null;
   const id = uid();
   const table = { id, name: 'MY TABLE', thumb: buildThumbnail(l), updatedAt: Date.now(), layout: l };
@@ -325,6 +332,23 @@ export function getActiveTableName() {
   const store = loadStore();
   const t = store.tables.find((x) => x.id === store.activeId) || store.tables[0];
   return t.name;
+}
+
+export function loadHighScore(tableId) {
+  try {
+    const v = parseInt(window.localStorage.getItem(`pinballMaker.highscore.${tableId}`), 10);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+export function saveHighScore(tableId, score) {
+  try {
+    window.localStorage.setItem(`pinballMaker.highscore.${tableId}`, String(score));
+  } catch (e) {
+    // storage unavailable: high score lasts this session
+  }
 }
 
 export function getTable(id) {

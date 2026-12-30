@@ -4,7 +4,7 @@
 // snapping, undo, clear, save (the saved layout becomes the active table) and
 // a live Preview button that plays the table at once.
 
-import { TABLE } from '../table.js';
+import { TABLE, TABLE_ANGLE } from '../table.js';
 import { computeLayout, COARSE, setOrientation } from '../layout.js';
 import {
   makeTableBackdrop,
@@ -42,6 +42,7 @@ import {
 } from '../blocks.js';
 import { makeBlockTextures } from '../blockart.js';
 import { BlockView } from '../blockview.js';
+import { sfxFields, sfxWaves, getSfx, ensureSfx, playSynth, unlockAudio } from '../sfx.js';
 
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const BAR_H = 50;
@@ -56,6 +57,7 @@ export class MakerScene extends Phaser.Scene {
   init() {
     this.layout = getDraft() || loadActiveLayout();
     if (!Array.isArray(this.layout.customBlocks)) this.layout.customBlocks = [];
+    if (typeof this.layout.angle !== 'number') this.layout.angle = TABLE_ANGLE.default;
     this.undoStack = [];
     this.selected = null; // index into layout.blocks
     this.mode = 'move'; // 'move' | 'place'
@@ -66,6 +68,11 @@ export class MakerScene extends Phaser.Scene {
     this.selectedTime = 0;
     this.creator = null;
     this.nameInput = null;
+    this.angleOpen = false;
+    this.angleSliderDrag = false;
+    this.angleBounds = null;
+    this.panelTab = 'block';
+    this.testRect = null;
   }
 
   create() {
@@ -78,7 +85,7 @@ export class MakerScene extends Phaser.Scene {
       this,
       [
         'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'grid-3x3',
-        'image-up', 'image-off', 'x', 'check', 'layout-grid', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
+        'image-up', 'image-off', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
       ],
       96,
       '#ffffff'
@@ -95,6 +102,7 @@ export class MakerScene extends Phaser.Scene {
     this.buildPalette();
     this.buildPanel();
     this.buildCreator();
+    this.buildAnglePanel();
     this.buildToast();
 
     this.setupInput();
@@ -179,6 +187,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnSave = mk('save', () => this.saveTable());
     this.btnPlay = mk('play', () => this.playTable(), true);
     this.btnRotate = mk('rotate-cw', () => this.toggleOrientation());
+    this.btnAngle = mk('gauge', () => this.openAnglePanel());
     this.btnTables = mk('layout-grid', () => this.openTables());
 
     this.stripGfx = this.add.graphics().setDepth(D - 2);
@@ -261,6 +270,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnRot = mkBtn('rotate-cw', () => this.rotateSelected());
     this.btnDup = mkBtn('copy', () => this.duplicateSelected());
     this.btnDel = mkBtn('trash-2', () => this.deleteSelected(), true);
+    this.btnSound = mkBtn('volume-2', () => this.togglePanelTab());
 
     // a pool of numeric setting rows (label, -, value, +)
     this.rows = [];
@@ -290,6 +300,33 @@ export class MakerScene extends Phaser.Scene {
       this.panel.add(zone);
       this.swatchRow.zones.push(zone);
     }
+
+    // sound tab controls: waveform chips and a Test button
+    this.waveGfx = this.add.graphics();
+    this.waveRow = {
+      label: this.add
+        .text(0, 0, 'WAVEFORM', { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#8fa2ff' })
+        .setOrigin(0, 0.5),
+      texts: [],
+      zones: []
+    };
+    this.panel.add([this.waveRow.label, this.waveGfx]);
+    sfxWaves().forEach((w, i) => {
+      const t = this.add
+        .text(0, 0, w.label, { fontFamily: SANS, fontSize: '10px', fontStyle: '800', color: '#ffffff' })
+        .setOrigin(0.5);
+      const z = this.add.zone(0, 0, 44, 28).setInteractive({ useHandCursor: true });
+      z.on('pointerup', () => this.setWave(i));
+      this.panel.add([t, z]);
+      this.waveRow.texts.push(t);
+      this.waveRow.zones.push(z);
+    });
+    this.btnTest = this.add.zone(0, 0, 10, 32).setInteractive({ useHandCursor: true });
+    this.btnTest.on('pointerup', () => this.testBlockSound());
+    this.testLabel = this.add
+      .text(0, 0, 'TEST SOUND', { fontFamily: SANS, fontSize: '12px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0.5);
+    this.panel.add([this.btnTest, this.testLabel]);
   }
 
   buildToast() {
@@ -499,12 +536,16 @@ export class MakerScene extends Phaser.Scene {
     g.clear();
     g.fillStyle(0x04051a, 0.72);
     g.fillRect(0, 0, w, h);
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 6, pw, ph, 16);
     g.fillStyle(0x0d0f2e, 0.98);
     g.fillRoundedRect(px, py, pw, ph, 16);
     g.lineStyle(2, 0x9a6bff, 0.9);
     g.strokeRoundedRect(px, py, pw, ph, 16);
     g.lineStyle(1, 0x2ee6ff, 0.35);
     g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+    g.lineStyle(1.5, 0xffffff, 0.13);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, 22, 10);
 
     this.creatorTitle.setPosition(px + 14, py + 24);
 
@@ -631,6 +672,299 @@ export class MakerScene extends Phaser.Scene {
     haptic('impact');
   }
 
+  // ---------- table angle ----------
+
+  buildAnglePanel() {
+    const D = 500;
+    this.angleBlocker = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive().setDepth(D - 1);
+    this.angleBlocker.input.enabled = false;
+    this.angleRoot = this.add.container(0, 0).setDepth(D).setVisible(false);
+    this.angleBg = this.add.graphics();
+    this.angleGraphic = this.add.graphics();
+    this.angleControlGfx = this.add.graphics();
+    this.angleTitle = this.add
+      .text(0, 0, 'TABLE ANGLE', { fontFamily: SANS, fontSize: '13px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.angleValue = this.add
+      .text(0, 0, '', { fontFamily: SANS, fontSize: '30px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0.5)
+      .setShadow(0, 0, '#2ee6ff', 12, true, true);
+    this.angleHint = this.add
+      .text(0, 0, 'LOWER = SLOWER   ·   HIGHER = FASTER', {
+        fontFamily: SANS,
+        fontSize: '9px',
+        fontStyle: '800',
+        color: '#8fa2ff'
+      })
+      .setOrigin(0.5);
+    this.angleLow = this.add
+      .text(0, 0, `${TABLE_ANGLE.min}°`, { fontFamily: SANS, fontSize: '9px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.angleHigh = this.add
+      .text(0, 0, `${TABLE_ANGLE.max}°`, { fontFamily: SANS, fontSize: '9px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(1, 0.5);
+    this.angleRoot.add([
+      this.angleBg,
+      this.angleGraphic,
+      this.angleControlGfx,
+      this.angleTitle,
+      this.angleValue,
+      this.angleHint,
+      this.angleLow,
+      this.angleHigh
+    ]);
+
+    this.angleCancel = makeChipButton(this, {
+      icon: 'x',
+      size: 34,
+      depth: D + 1,
+      onTap: () => this.closeAnglePanel()
+    });
+    this.angleRoot.add(this.angleCancel.container);
+
+    this.angleTrackZone = this.add.zone(0, 0, 10, 36).setInteractive({ useHandCursor: true });
+    this.angleTrackZone.on('pointerdown', (pointer) => this.startAngleDrag(pointer));
+    this.angleRoot.add(this.angleTrackZone);
+
+    this.anglePresets = [];
+    for (let deg = TABLE_ANGLE.min; deg <= TABLE_ANGLE.max; deg++) {
+      const text = this.add
+        .text(0, 0, `${deg}°`, { fontFamily: SANS, fontSize: '12px', fontStyle: '800', color: '#ffffff' })
+        .setOrigin(0.5);
+      const zone = this.add.zone(0, 0, 34, 30).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => this.setTableAngle(deg, true));
+      this.angleRoot.add([text, zone]);
+      this.anglePresets.push({ deg, text, zone });
+    }
+  }
+
+  tableAngle() {
+    const a = Number(this.layout.angle);
+    return Number.isFinite(a) ? Math.max(TABLE_ANGLE.min, Math.min(TABLE_ANGLE.max, a)) : TABLE_ANGLE.default;
+  }
+
+  openAnglePanel() {
+    if (this.creator || this.angleOpen) return;
+    this.drag = null;
+    this.angleOpen = true;
+    this.angleRoot.setVisible(true);
+    this.angleBlocker.input.enabled = true;
+    this.refreshAnglePanel();
+    haptic('tick');
+  }
+
+  closeAnglePanel() {
+    if (!this.angleOpen) return;
+    this.angleOpen = false;
+    this.angleSliderDrag = false;
+    this.angleRoot.setVisible(false);
+    this.angleBlocker.input.enabled = false;
+  }
+
+  angleFromPointer(pointer) {
+    const b = this.angleBounds;
+    if (!b) return this.tableAngle();
+    const t = Math.max(0, Math.min(1, (pointer.x - b.trackX0) / (b.trackX1 - b.trackX0)));
+    const raw = TABLE_ANGLE.min + t * (TABLE_ANGLE.max - TABLE_ANGLE.min);
+    return Math.round(raw * 2) / 2;
+  }
+
+  startAngleDrag(pointer) {
+    if (!this.angleBounds) return;
+    const v = this.angleFromPointer(pointer);
+    if (v !== this.tableAngle()) {
+      this.pushUndo();
+      this.layout.angle = v;
+      haptic('tick');
+      this.refreshAnglePanel();
+    }
+    this.angleSliderDrag = true;
+  }
+
+  dragAngle(pointer) {
+    const v = this.angleFromPointer(pointer);
+    if (v === this.tableAngle()) return;
+    this.layout.angle = v;
+    haptic('tick');
+    this.refreshAnglePanel();
+  }
+
+  setTableAngle(deg, withUndo = false) {
+    let v = Math.max(TABLE_ANGLE.min, Math.min(TABLE_ANGLE.max, deg));
+    v = Math.round(v * 2) / 2;
+    if (v === this.tableAngle()) return;
+    if (withUndo) this.pushUndo();
+    this.layout.angle = v;
+    haptic('tick');
+    this.refreshAnglePanel();
+  }
+
+  refreshAnglePanel() {
+    if (!this.angleOpen || !this.lay) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    const pw = Math.min(400, w - 16);
+    const ph = Math.min(286, h - 16);
+    const px = w / 2 - pw / 2;
+    const py = h / 2 - ph / 2;
+
+    this.angleBlocker.setSize(w, h);
+    if (this.angleBlocker.input && this.angleBlocker.input.hitArea) {
+      this.angleBlocker.input.hitArea.setSize(w, h);
+    }
+
+    const g = this.angleBg;
+    g.clear();
+    g.fillStyle(0x04051a, 0.72);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 6, pw, ph, 16);
+    g.fillStyle(0x0d0f2e, 0.98);
+    g.fillRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(2, 0x9a6bff, 0.9);
+    g.strokeRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(1, 0x2ee6ff, 0.35);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+    g.lineStyle(1.5, 0xffffff, 0.13);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, 22, 10);
+
+    this.angleTitle.setPosition(px + 16, py + 24);
+    const bs = 32;
+    this.angleCancel.setSize(bs).setPos(px + pw - 14 - bs / 2, py + 24);
+    this.angleValue.setPosition(w / 2, py + 62);
+    this.angleValue.setText(`${this.tableAngle().toFixed(1)}°`);
+    this.angleHint.setPosition(w / 2, py + 84);
+
+    const gx = px + 16;
+    const gy = py + 96;
+    const gw = pw - 32;
+    const trackY = py + ph - 84;
+    const gh = Math.max(54, trackY - 26 - gy);
+    const trackX0 = px + 26;
+    const trackX1 = px + pw - 26;
+    const presetY = py + ph - 30;
+
+    this.angleBounds = { gx, gy, gw, gh, trackX0, trackX1, trackY };
+    this.angleLow.setPosition(trackX0, trackY - 14);
+    this.angleHigh.setPosition(trackX1, trackY - 14);
+    this.angleTrackZone.setPosition(w / 2, trackY).setSize(pw - 44, 36);
+    if (this.angleTrackZone.input && this.angleTrackZone.input.hitArea) {
+      this.angleTrackZone.input.hitArea.setSize(pw - 44, 36);
+    }
+
+    const n = this.anglePresets.length;
+    const gap = 4;
+    const bsize = Math.min(36, Math.floor((pw - 28 - gap * (n - 1)) / n));
+    const totalW = bsize * n + gap * (n - 1);
+    const startX = w / 2 - totalW / 2 + bsize / 2;
+    this.anglePresets.forEach((p, i) => {
+      const x = startX + i * (bsize + gap);
+      p.text.setPosition(x, presetY).setFontSize(bsize < 30 ? 10 : 12);
+      p.zone.setPosition(x, presetY).setSize(bsize, 28);
+      if (p.zone.input && p.zone.input.hitArea) p.zone.input.hitArea.setSize(bsize, 28);
+    });
+
+    // slider and preset highlights
+    const cg = this.angleControlGfx;
+    cg.clear();
+    const angle = this.tableAngle();
+    const t = (angle - TABLE_ANGLE.min) / (TABLE_ANGLE.max - TABLE_ANGLE.min);
+    const kx = trackX0 + t * (trackX1 - trackX0);
+    cg.fillStyle(0x1c2250, 1);
+    cg.fillRoundedRect(trackX0, trackY - 4, trackX1 - trackX0, 8, 4);
+    cg.fillStyle(0x2ee6ff, 0.9);
+    cg.fillRoundedRect(trackX0, trackY - 4, Math.max(6, kx - trackX0), 8, 4);
+    for (let d = TABLE_ANGLE.min; d <= TABLE_ANGLE.max; d++) {
+      const tx = trackX0 + ((d - TABLE_ANGLE.min) / (TABLE_ANGLE.max - TABLE_ANGLE.min)) * (trackX1 - trackX0);
+      cg.fillStyle(0x8fa2ff, 0.45);
+      cg.fillCircle(tx, trackY + 12, 1.6);
+    }
+    cg.fillStyle(0x2ee6ff, 0.25);
+    cg.fillCircle(kx, trackY, 18);
+    cg.fillStyle(0x2ee6ff, 1);
+    cg.fillCircle(kx, trackY, 11);
+    cg.fillStyle(0xffffff, 1);
+    cg.fillCircle(kx, trackY, 4.5);
+
+    this.anglePresets.forEach((p) => {
+      const on = Math.abs(p.deg - angle) < 0.001;
+      const bx = p.text.x - bsize / 2;
+      cg.fillStyle(on ? 0x2ee6ff : 0x151a44, on ? 0.28 : 1);
+      cg.fillRoundedRect(bx, presetY - 14, bsize, 28, 14);
+      cg.lineStyle(on ? 2 : 1.5, on ? 0x2ee6ff : 0x4a4f8c, on ? 1 : 0.85);
+      cg.strokeRoundedRect(bx, presetY - 14, bsize, 28, 14);
+    });
+
+    this.drawAngleGraphic();
+  }
+
+  drawAngleGraphic() {
+    const g = this.angleGraphic;
+    g.clear();
+    if (!this.angleBounds) return;
+    const { gx, gy, gw, gh } = this.angleBounds;
+    const rad = (this.tableAngle() * Math.PI) / 180;
+
+    g.fillStyle(0x080a24, 0.88);
+    g.fillRoundedRect(gx, gy, gw, gh, 10);
+    g.lineStyle(1, 0x3d4388, 0.8);
+    g.strokeRoundedRect(gx, gy, gw, gh, 10);
+
+    // ground line
+    const ax = gx + 28;
+    const ay = gy + gh - 16;
+    const L = gw - 56;
+    g.lineStyle(2, 0x3b4a8a, 0.9);
+    g.lineBetween(gx + 14, ay, gx + gw - 14, ay);
+
+    // tilted table graphic: pivot at left, far end raised by the angle
+    const ex = ax + Math.cos(rad) * L;
+    const ey = ay - Math.sin(rad) * L;
+    // reference line and angle arc
+    g.lineStyle(1, 0x8fa2ff, 0.35);
+    g.lineBetween(ax, ay, ax + Math.min(60, L), ay);
+    g.lineStyle(2, 0xffb31f, 0.9);
+    const arcR = Math.min(42, L * 0.3);
+    let prevX = ax + arcR;
+    let prevY = ay;
+    for (let k = 1; k <= 10; k++) {
+      const a = -(rad * k) / 10;
+      const nx = ax + Math.cos(a) * arcR;
+      const ny = ay + Math.sin(a) * arcR;
+      g.lineBetween(prevX, prevY, nx, ny);
+      prevX = nx;
+      prevY = ny;
+    }
+
+    // support leg at the raised end
+    g.lineStyle(3, 0x5b63b8, 0.85);
+    g.lineBetween(ex, ey, ex, ay);
+
+    // neon plank with a shaded underside for a 3D look
+    g.lineStyle(15, 0x090b28, 0.95);
+    g.lineBetween(ax, ay, ex, ey);
+    g.lineStyle(10, 0x2ee6ff, 0.85);
+    g.lineBetween(ax, ay, ex, ey);
+    g.lineStyle(4, 0xd6fbff, 0.95);
+    g.lineBetween(ax + Math.cos(rad) * 3, ay - Math.sin(rad) * 3, ex - Math.cos(rad) * 3, ey + Math.sin(rad) * 3);
+
+    // ball resting on the inclined plank
+    const bx = ax + Math.cos(rad) * L * 0.68 - Math.sin(rad) * 13;
+    const by = ay - Math.sin(rad) * L * 0.68 - Math.cos(rad) * 13;
+    g.fillStyle(0x7fe8ff, 0.22);
+    g.fillCircle(bx, by, 15);
+    g.fillStyle(0x9fb4d8, 1);
+    g.fillCircle(bx, by, 9);
+    g.fillStyle(0xffffff, 0.9);
+    g.fillCircle(bx - 3, by - 3, 3);
+
+    // pivot bolt
+    g.fillStyle(0x0a1030, 1);
+    g.fillCircle(ax, ay, 4);
+    g.lineStyle(1.5, 0x2ee6ff, 1);
+    g.strokeCircle(ax, ay, 4);
+  }
+
   // ---------- layout ----------
 
   onResize(gameSize) {
@@ -663,6 +997,7 @@ export class MakerScene extends Phaser.Scene {
     this.drawGrid();
     this.refresh();
     if (this.creator) this.layoutCreator();
+    if (this.angleOpen) this.refreshAnglePanel();
   }
 
   layoutBars(lay, area, strip) {
@@ -672,8 +1007,14 @@ export class MakerScene extends Phaser.Scene {
 
     const g = this.barBg;
     g.clear();
+    g.fillStyle(0x03041a, 0.8);
+    g.fillRect(0, barTop + BAR_H, w, 5);
     g.fillStyle(0x0b0e2c, 0.96);
     g.fillRect(0, barTop, w, BAR_H);
+    g.fillStyle(0xffffff, 0.07);
+    g.fillRect(0, barTop, w, 2);
+    g.fillStyle(0x03041a, 0.7);
+    g.fillRect(0, barTop + BAR_H - 5, w, 3);
     g.fillStyle(0x2ee6ff, 0.9);
     g.fillRect(0, barTop + BAR_H - 2, w / 2, 2);
     g.fillStyle(0xff3fb4, 0.9);
@@ -681,7 +1022,7 @@ export class MakerScene extends Phaser.Scene {
 
     const btns = [
       this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear,
-      this.btnSave, this.btnRotate, this.btnTables, this.btnPlay
+      this.btnSave, this.btnRotate, this.btnAngle, this.btnTables, this.btnPlay
     ];
     const pad = 8;
     const bw = Math.min(42, (w - pad * 2) / btns.length - pad);
@@ -695,6 +1036,8 @@ export class MakerScene extends Phaser.Scene {
     sg.clear();
     sg.fillStyle(0x0b0e2c, 0.96);
     sg.fillRect(0, sy, w, strip);
+    sg.fillStyle(0x03041a, 0.8);
+    sg.fillRect(0, sy - 4, w, 4);
     sg.fillStyle(0x9a6bff, 0.8);
     sg.fillRect(0, sy, w, 2);
 
@@ -833,17 +1176,27 @@ export class MakerScene extends Phaser.Scene {
     if (!b) {
       this.panel.setVisible(false);
       this.palette.setVisible(!this.creator);
+      this.panelTab = 'block';
       return;
     }
 
     this.panel.setVisible(true);
     this.palette.setVisible(false);
-    this.panelTitle.setText(blockLabel(b));
-    this.btnRot.container.setVisible(isBlockRotatable(b));
+    const soundMode = this.panelTab === 'sound';
+    this.panelTitle.setText(blockLabel(b) + (soundMode ? ' · SOUND' : ''));
+    this.btnSound.setHot(soundMode);
+    this.btnRot.container.setVisible(!soundMode && isBlockRotatable(b));
 
-    const fields = blockFields(b);
-    const numeric = fields.filter((f) => f.kind === 'number');
-    const color = fields.find((f) => f.kind === 'color') || null;
+    let numeric;
+    let color;
+    if (soundMode) {
+      numeric = sfxFields().filter((f) => f.kind === 'number');
+      color = null;
+    } else {
+      const fields = blockFields(b);
+      numeric = fields.filter((f) => f.kind === 'number');
+      color = fields.find((f) => f.kind === 'color') || null;
+    }
 
     this.rows.forEach((row, i) => {
       const f = numeric[i] || null;
@@ -865,28 +1218,43 @@ export class MakerScene extends Phaser.Scene {
     if (color) this.swatchRow.label.setText(color.label);
     this.swatchRow.colors = color ? color.colors : [];
 
-    this.layoutPanel(numeric.length, !!color);
+    this.waveRow.label.setVisible(soundMode);
+    this.waveGfx.setVisible(soundMode);
+    this.waveRow.texts.forEach((t) => t.setVisible(soundMode));
+    this.waveRow.zones.forEach((z) => {
+      z.setVisible(soundMode);
+      if (z.input) z.input.enabled = soundMode;
+    });
+    this.btnTest.setVisible(soundMode);
+    this.testLabel.setVisible(soundMode);
+    if (this.btnTest.input) this.btnTest.input.enabled = soundMode;
+
+    this.layoutPanel(numeric.length, !!color, soundMode);
   }
 
-  layoutPanel(numCount, hasColor) {
+  layoutPanel(numCount, hasColor, soundMode = false) {
     const w = this.lay.width;
     const h = this.lay.height;
     const b = this.selectedBlock();
     if (!b) return;
 
     const pw = Math.min(430, w - 12);
-    const ph = 46 + numCount * ROW_H + (hasColor ? 38 : 0) + 8;
+    const ph = 46 + numCount * ROW_H + (hasColor ? 38 : 0) + (soundMode ? 70 : 0) + 8;
     const px = w / 2 - pw / 2;
     const py = h - this.stripH - ph - 6;
 
     const g = this.panelBg;
     g.clear();
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 5, pw, ph, 16);
     g.fillStyle(0x0d0f2e, 0.97);
     g.fillRoundedRect(px, py, pw, ph, 16);
     g.lineStyle(2, 0x9a6bff, 0.9);
     g.strokeRoundedRect(px, py, pw, ph, 16);
     g.lineStyle(1, 0x2ee6ff, 0.35);
     g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+    g.lineStyle(1.5, 0xffffff, 0.13);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, 22, 10);
 
     this.panelTitle.setPosition(px + 14, py + 22);
 
@@ -896,8 +1264,12 @@ export class MakerScene extends Phaser.Scene {
     this.btnDel.setSize(bs).setPos(bx, py + 22);
     bx -= bs + 6;
     this.btnDup.setSize(bs).setPos(bx, py + 22);
+    if (!soundMode && isBlockRotatable(b)) {
+      bx -= bs + 6;
+      this.btnRot.setSize(bs).setPos(bx, py + 22);
+    }
     bx -= bs + 6;
-    this.btnRot.setSize(bs).setPos(bx, py + 22);
+    this.btnSound.setSize(bs).setPos(bx, py + 22);
 
     const plusX = px + pw - 30;
     const minusX = px + pw - 104;
@@ -935,6 +1307,73 @@ export class MakerScene extends Phaser.Scene {
         sg.strokeCircle(x, cy, sw / 2);
       });
     }
+
+    const wg = this.waveGfx;
+    wg.clear();
+    if (soundMode) {
+      const waveY = py + 46 + numCount * ROW_H + 18;
+      this.waveRow.label.setPosition(px + 14, waveY);
+      const startX = px + 104;
+      const avail = px + pw - 14 - startX;
+      const n = this.waveRow.zones.length;
+      const gap = Math.min(52, avail / n);
+      const chipW = Math.min(44, gap - 4);
+      const waves = sfxWaves();
+      const cur = getSfx(b).wave;
+      this.waveRow.zones.forEach((z, i) => {
+        const x = startX + (i + 0.5) * gap;
+        z.setPosition(x, waveY).setSize(chipW, 26);
+        if (z.input && z.input.hitArea) z.input.hitArea.setSize(chipW, 26);
+        const on = waves[i].id === cur;
+        wg.fillStyle(0x03041a, 0.85);
+        wg.fillRoundedRect(x - chipW / 2, waveY - 10, chipW, 26, 8);
+        wg.fillStyle(on ? 0x2ee6ff : 0x151a44, on ? 0.28 : 1);
+        wg.fillRoundedRect(x - chipW / 2, waveY - 13, chipW, 26, 8);
+        wg.lineStyle(on ? 2 : 1.5, on ? 0x2ee6ff : 0x4a4f8c, on ? 1 : 0.85);
+        wg.strokeRoundedRect(x - chipW / 2, waveY - 13, chipW, 26, 8);
+        this.waveRow.texts[i].setPosition(x, waveY).setFontSize(chipW < 34 ? 8 : 10);
+      });
+
+      const ty = py + ph - 30;
+      const tx = px + 14;
+      const tw = pw - 28;
+      const th = 32;
+      g.fillStyle(0x03041a, 0.85);
+      g.fillRoundedRect(tx, ty - th / 2 + 4, tw, th, 16);
+      g.fillStyle(0x2a1048, 0.95);
+      g.fillRoundedRect(tx, ty - th / 2, tw, th, 16);
+      g.lineStyle(2, 0xff3fb4, 0.9);
+      g.strokeRoundedRect(tx, ty - th / 2, tw, th, 16);
+      this.btnTest.setPosition(tx + tw / 2, ty).setSize(tw, th);
+      if (this.btnTest.input && this.btnTest.input.hitArea) this.btnTest.input.hitArea.setSize(tw, th);
+      this.testLabel.setPosition(tx + tw / 2, ty);
+    }
+  }
+
+  togglePanelTab() {
+    if (!this.selectedBlock()) return;
+    this.panelTab = this.panelTab === 'sound' ? 'block' : 'sound';
+    this.updatePanel();
+    haptic('tick');
+  }
+
+  setWave(i) {
+    const b = this.selectedBlock();
+    const waves = sfxWaves();
+    if (!b || !waves[i]) return;
+    if (getSfx(b).wave === waves[i].id) return;
+    this.pushUndo();
+    ensureSfx(b).wave = waves[i].id;
+    this.refresh();
+    haptic('tick');
+  }
+
+  testBlockSound() {
+    const b = this.selectedBlock();
+    if (!b) return;
+    unlockAudio();
+    playSynth(getSfx(b));
+    haptic('tick');
   }
 
   stepField(field, dir) {
@@ -972,30 +1411,46 @@ export class MakerScene extends Phaser.Scene {
       if (currentlyOver && currentlyOver.length) return;
       this.onPointerDown(pointer);
     });
-    this.input.on('pointermove', (pointer) => this.onPointerMove(pointer));
-    this.input.on('pointerup', () => this.onPointerUp());
-    this.input.on('pointerupoutside', () => this.onPointerUp());
+    this.input.on('pointermove', (pointer) => {
+      if (this.angleSliderDrag) this.dragAngle(pointer);
+      else this.onPointerMove(pointer);
+    });
+    this.input.on('pointerup', () => {
+      this.angleSliderDrag = false;
+      this.onPointerUp();
+    });
+    this.input.on('pointerupoutside', () => {
+      this.angleSliderDrag = false;
+      this.onPointerUp();
+    });
 
     const kb = this.input.keyboard;
     kb.on('keydown-R', () => this.rotateSelected());
     kb.on('keydown-C', () => {
-      if (!this.creator) this.duplicateSelected();
+      if (!this.creator && !this.angleOpen) this.duplicateSelected();
     });
     kb.on('keydown-DELETE', () => {
-      if (!this.creator) this.deleteSelected();
+      if (!this.creator && !this.angleOpen) this.deleteSelected();
     });
     kb.on('keydown-BACKSPACE', () => {
-      if (!this.creator) this.deleteSelected();
+      if (!this.creator && !this.angleOpen) this.deleteSelected();
     });
     kb.on('keydown-G', () => {
-      if (!this.creator) this.toggleSnap();
+      if (!this.creator && !this.angleOpen) this.toggleSnap();
     });
     kb.on('keydown-T', () => this.toggleOrientation());
+    kb.on('keydown-A', () => {
+      if (!this.creator && !this.angleOpen) this.openAnglePanel();
+    });
     kb.on('keydown-L', () => this.openTables());
     kb.on('keydown-ENTER', () => {
-      if (!this.creator) this.playTable();
+      if (!this.creator && !this.angleOpen) this.playTable();
     });
     kb.on('keydown-ESC', () => {
+      if (this.angleOpen) {
+        this.closeAnglePanel();
+        return;
+      }
       if (this.creator) {
         this.closeCreator();
         return;
@@ -1030,7 +1485,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   toggleOrientation() {
-    if (this.creator) return;
+    if (this.creator || this.angleOpen) return;
     const horizontal = !!(this.lay && this.lay.landscape);
     setOrientation(horizontal ? 'v' : 'h');
     this.onResize(this.scale.gameSize);
@@ -1058,7 +1513,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   onPointerDown(pointer) {
-    if (this.creator) return;
+    if (this.creator || this.angleOpen) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
     if (!this.inTable(pt)) return;
 
@@ -1091,6 +1546,7 @@ export class MakerScene extends Phaser.Scene {
       return;
     }
 
+    if (this.selected !== hit) this.panelTab = 'block';
     this.selected = hit;
     const b = this.layout.blocks[hit];
     this.drag = {
@@ -1203,7 +1659,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   rotateSelected() {
-    if (this.creator) return;
+    if (this.creator || this.angleOpen) return;
     const b = this.selectedBlock();
     if (!b) {
       this.toastMsg('Select a block first');
@@ -1279,7 +1735,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openTables() {
-    if (this.creator) return;
+    if (this.creator || this.angleOpen) return;
     setDraft(this.layout);
     haptic('tick');
     this.scene.start('Tables');
@@ -1371,7 +1827,7 @@ export class MakerScene extends Phaser.Scene {
     // Live preview: play the layout on screen, saved or not. The draft keeps
     // the edits so returning to the Maker resumes them.
     setDraft(this.layout);
-    this.scene.start('Play', { layout: JSON.parse(JSON.stringify(this.layout)) });
+    this.scene.start('Play', { layout: JSON.parse(JSON.stringify(this.layout)), start: 'play' });
   }
 
   toastMsg(text) {

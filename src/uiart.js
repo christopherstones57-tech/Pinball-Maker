@@ -49,9 +49,15 @@ export function makeJoystickTextures(scene) {
     const cy = 60;
     const R = 44;
 
-    const dish = ctx.createRadialGradient(cx, cy, 6, cx, cy, R);
-    dish.addColorStop(0, '#171c48');
-    dish.addColorStop(0.75, '#0e1238');
+    // extruded base rim beneath the dish
+    ctx.fillStyle = '#03041a';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 4, R + 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    const dish = ctx.createRadialGradient(cx - 8, cy - 10, 4, cx, cy, R);
+    dish.addColorStop(0, '#222a66');
+    dish.addColorStop(0.7, '#101544');
     dish.addColorStop(1, '#070a20');
     ctx.fillStyle = dish;
     ctx.beginPath();
@@ -92,12 +98,19 @@ export function makeJoystickTextures(scene) {
     const cy = 60;
     const R = 24;
 
+    // cast shadow
+    ctx.fillStyle = 'rgba(2,3,12,0.5)';
+    ctx.beginPath();
+    ctx.arc(cx + 1.5, cy + 4, R, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.save();
     ctx.shadowColor = '#9a6bff';
     ctx.shadowBlur = 10;
-    const puck = ctx.createRadialGradient(cx - 6, cy - 8, 2, cx, cy, R);
-    puck.addColorStop(0, '#e9e2ff');
-    puck.addColorStop(0.45, '#9a6bff');
+    const puck = ctx.createRadialGradient(cx - 7, cy - 9, 2, cx, cy, R);
+    puck.addColorStop(0, '#ffffff');
+    puck.addColorStop(0.35, '#d9cbff');
+    puck.addColorStop(0.62, '#9a6bff');
     puck.addColorStop(1, '#241a5c');
     ctx.fillStyle = puck;
     ctx.beginPath();
@@ -110,6 +123,11 @@ export function makeJoystickTextures(scene) {
     ctx.beginPath();
     ctx.arc(cx, cy, R - 1, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(4,5,22,0.45)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 5, Math.PI * 0.1, Math.PI * 0.9);
+    ctx.stroke();
   });
 }
 
@@ -119,6 +137,12 @@ export function makeCircleButton(scene, key, color, hot) {
     const cx = 60;
     const cy = 60;
     const R = 46;
+
+    // extruded base under the button
+    ctx.fillStyle = '#03041a';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 4, R + 1.5, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.save();
     ctx.shadowColor = color;
@@ -130,14 +154,27 @@ export function makeCircleButton(scene, key, color, hot) {
     ctx.stroke();
     ctx.restore();
 
-    const body = ctx.createRadialGradient(cx - 10, cy - 14, 4, cx, cy, R);
-    body.addColorStop(0, '#2a3170');
-    body.addColorStop(0.65, '#121740');
+    const body = ctx.createRadialGradient(cx - 12, cy - 16, 4, cx, cy, R);
+    body.addColorStop(0, '#3a4490');
+    body.addColorStop(0.55, '#151b4c');
     body.addColorStop(1, '#070a20');
     ctx.fillStyle = body;
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.fill();
+
+    // inner bottom shadow and top bevel highlight
+    ctx.strokeStyle = 'rgba(2,3,16,0.5)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 5, Math.PI * 0.12, Math.PI * 0.88);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 5, Math.PI * 1.08, Math.PI * 1.62);
+    ctx.stroke();
 
     ctx.strokeStyle = color;
     ctx.lineWidth = 6;
@@ -169,6 +206,11 @@ export function makePillButton(scene, key, w, h, color, color2) {
     ctx.scale(2, 2);
     const r = h / 2;
 
+    // extruded dark underside
+    ctx.fillStyle = '#03041a';
+    roundRect(ctx, 3, 6, w - 6, h - 9, r - 3);
+    ctx.fill();
+
     ctx.save();
     ctx.shadowColor = color;
     ctx.shadowBlur = 8;
@@ -176,28 +218,29 @@ export function makePillButton(scene, key, w, h, color, color2) {
     rim.addColorStop(0, color);
     rim.addColorStop(1, color2);
     ctx.fillStyle = rim;
-    roundRect(ctx, 3, 3, w - 6, h - 6, r - 3);
+    roundRect(ctx, 3, 2, w - 6, h - 9, r - 3);
     ctx.fill();
     ctx.restore();
 
     const body = ctx.createLinearGradient(0, 0, 0, h);
-    body.addColorStop(0, '#241c5c');
+    body.addColorStop(0, '#2c2468');
+    body.addColorStop(0.55, '#141244');
     body.addColorStop(1, '#080a20');
     ctx.fillStyle = body;
-    roundRect(ctx, 5, 5, w - 10, h - 10, r - 5);
+    roundRect(ctx, 5, 4, w - 10, h - 13, r - 5);
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(255,255,255,0.55)';
     ctx.lineWidth = 1.6;
-    roundRect(ctx, 8, 8, w - 16, h - 16, r - 8);
+    roundRect(ctx, 8, 7, w - 16, h - 19, r - 8);
     ctx.stroke();
 
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(r + 4, 15);
-    ctx.lineTo(w - r - 4, 15);
+    ctx.moveTo(r + 4, 13);
+    ctx.lineTo(w - r - 4, 13);
     ctx.stroke();
   });
 }
@@ -210,6 +253,11 @@ export function makeChip(scene, key, rim1, rim2) {
     const H = 64;
     const r = 15;
 
+    // extruded dark underside gives the chip depth
+    ctx.fillStyle = '#03041a';
+    roundRect(ctx, 4, 8, W - 8, H - 11, r - 3);
+    ctx.fill();
+
     ctx.save();
     ctx.shadowColor = rim1;
     ctx.shadowBlur = 6;
@@ -217,21 +265,26 @@ export function makeChip(scene, key, rim1, rim2) {
     rim.addColorStop(0, rim1);
     rim.addColorStop(1, rim2);
     ctx.fillStyle = rim;
-    roundRect(ctx, 3, 3, W - 6, H - 6, r - 3);
+    roundRect(ctx, 3, 3, W - 6, H - 10, r - 3);
     ctx.fill();
     ctx.restore();
 
     const body = ctx.createLinearGradient(0, 0, 0, H);
-    body.addColorStop(0, '#2a2470');
+    body.addColorStop(0, '#322b80');
+    body.addColorStop(0.5, '#1a1650');
     body.addColorStop(1, '#0a0c26');
     ctx.fillStyle = body;
-    roundRect(ctx, 6, 6, W - 12, H - 12, r - 5);
+    roundRect(ctx, 6, 6, W - 12, H - 16, r - 5);
     ctx.fill();
 
+    // inset bevel and glossy top band
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 1.2;
-    roundRect(ctx, 9, 9, W - 18, H - 18, r - 7);
+    roundRect(ctx, 9, 9, W - 18, H - 22, r - 7);
     ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    roundRect(ctx, 9, 8, W - 18, 14, 7);
+    ctx.fill();
   });
 }
 

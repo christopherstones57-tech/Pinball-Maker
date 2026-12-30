@@ -6,7 +6,7 @@
 // the type needs (spinner angle, target up/down, rollover lit). The view
 // layer reads those states to draw the blocks.
 
-import { TABLE } from './table.js';
+import { TABLE, TABLE_ANGLE, WALL_SEGMENTS } from './table.js';
 import {
   blockSegments,
   targetOffsets,
@@ -18,7 +18,6 @@ import {
   TARGET_HALF_H,
   TARGET_HALF_W
 } from './blocks.js';
-import { WALL_SEGMENTS } from './table.js';
 
 const GRAVITY = TABLE.gravity;
 const BALL_R = TABLE.ballR;
@@ -43,10 +42,18 @@ function closestPointOnSegment(px, py, x1, y1, x2, y2) {
 }
 
 export class PinballSim {
-  constructor(layout) {
+  constructor(layout, ballDef = null) {
     this.layout = layout;
     this.blocks = layout.blocks || [];
     this.time = 0;
+    this.gravityMul = 1;
+    this.bounceMul = 1;
+    this.speedMul = 1;
+    this.angleScale = 1;
+    this.angleSpeed = 1;
+    this.angle = TABLE_ANGLE.default;
+    if (ballDef) this.setBall(ballDef);
+    this.setAngle(layout.angle ?? TABLE_ANGLE.default);
 
     this.onBumperHit = null;
     this.onSlingHit = null;
@@ -55,6 +62,8 @@ export class PinballSim {
     this.onTargetHit = null;
     this.onSpinnerScore = null;
     this.onRolloverHit = null;
+    this.onBlockHit = null;
+    this.onLightHit = null;
 
     // Solid segments: fixed walls plus slingshots, wall blocks and guides.
     this.segments = WALL_SEGMENTS.map((s) => ({ ...s }));
@@ -106,6 +115,27 @@ export class PinballSim {
     };
 
     this.paused = false;
+  }
+
+  // Each pinball has its own physics personality: gravity, bounce and top
+  // speed multipliers.
+  setBall(ballDef) {
+    const p = (ballDef && ballDef.physics) || {};
+    this.gravityMul = p.gravity ?? 1;
+    this.bounceMul = p.bounce ?? 1;
+    this.speedMul = p.maxSpeed ?? 1;
+  }
+
+  // Table incline: gravity scales with sin(angle) and all fixed speeds scale
+  // with its square root, so every angle keeps the same table geometry and
+  // bounce feel but plays slower (lower angle) or faster (higher angle).
+  setAngle(deg) {
+    const a = Math.max(TABLE_ANGLE.min, Math.min(TABLE_ANGLE.max, Number.isFinite(deg) ? deg : TABLE_ANGLE.default));
+    this.angle = a;
+    const rad = (a * Math.PI) / 180;
+    const ref = (TABLE_ANGLE.ref * Math.PI) / 180;
+    this.angleScale = Math.sin(rad) / Math.sin(ref);
+    this.angleSpeed = Math.sqrt(this.angleScale);
   }
 
   resetBall() {
@@ -163,8 +193,8 @@ export class PinballSim {
   nudge(side = 1) {
     const b = this.ball;
     if (!b.active) return;
-    b.vx += side * 180;
-    b.vy -= 80;
+    b.vx += side * 180 * this.angleSpeed;
+    b.vy -= 80 * this.angleSpeed;
   }
 
   update(dt) {
@@ -227,7 +257,7 @@ export class PinballSim {
         b.y = LANE_REST_Y + this.plunger * TABLE.lane.retract;
       } else if (this.plunger > 0.04) {
         this.plungerReleased = true;
-        b.vy = -(1000 + this.plunger * 1600);
+        b.vy = -(1000 + this.plunger * 1600) * this.angleSpeed;
         this.plunger = 0;
       } else {
         this.plunger = 0;
@@ -236,11 +266,12 @@ export class PinballSim {
       this.plunger = 0;
     }
 
-    b.vy += GRAVITY * dt;
+    b.vy += GRAVITY * this.gravityMul * this.angleScale * dt;
 
+    const maxSpeed = MAX_SPEED * this.speedMul * this.angleSpeed;
     const sp = Math.hypot(b.vx, b.vy);
-    if (sp > MAX_SPEED) {
-      const k = MAX_SPEED / sp;
+    if (sp > maxSpeed) {
+      const k = maxSpeed / sp;
       b.vx *= k;
       b.vy *= k;
     }
@@ -262,7 +293,7 @@ export class PinballSim {
       const f = this.flippers[side];
       const goal = f.active ? f.up : f.rest;
       const diff = normAngle(goal - f.angle);
-      const move = FLIPPER_SWING * dt;
+      const move = FLIPPER_SWING * this.angleSpeed * dt;
       if (Math.abs(diff) > 1e-4) {
         const stepA = Math.sign(diff) * Math.min(Math.abs(diff), move);
         f.angle = normAngle(f.angle + stepA);
@@ -299,7 +330,7 @@ export class PinballSim {
       b.y += seg.ny * (BALL_R - d);
       const vn = b.vx * seg.nx + b.vy * seg.ny;
       if (vn < 0) {
-        const impulse = (seg.kickPower ?? 780) - vn * 1.1;
+        const impulse = (seg.kickPower ?? 780) * this.angleSpeed - vn * 1.1;
         b.vx += seg.nx * impulse;
         b.vy += seg.ny * impulse;
         const rt = this.rt[seg.block];
@@ -319,12 +350,13 @@ export class PinballSim {
 
     const vn = b.vx * nx + b.vy * ny;
     if (vn < 0) {
-      const j = -(1 + (seg.e ?? 0.42)) * vn;
+      const j = -(1 + (seg.e ?? 0.42) * this.bounceMul) * vn;
       b.vx += nx * j;
       b.vy += ny * j;
       if (seg.block !== undefined && vn < -70) {
         const rt = this.rt[seg.block];
         if (rt) rt.flash = Math.max(rt.flash, Math.min(1, -vn / 700));
+        if (vn < -90 && this.onBlockHit) this.onBlockHit(seg.block, -vn);
       }
     }
   }
@@ -341,7 +373,7 @@ export class PinballSim {
     b.y = cy + ny * minD;
     const vn = b.vx * nx + b.vy * ny;
     if (vn < 0) {
-      const j = -(1 + e) * vn;
+      const j = -(1 + e * this.bounceMul) * vn;
       b.vx += nx * j;
       b.vy += ny * j;
     }
@@ -365,9 +397,9 @@ export class PinballSim {
 
       const vn = b.vx * nx + b.vy * ny;
       const rt = this.rt[i];
-      const bounce = bumper.bounce ?? 0.55;
+      const bounce = (bumper.bounce ?? 0.55) * this.bounceMul;
       if (vn < -30) {
-        const j = -(1 + bounce) * vn + bounce * 1120;
+        const j = -(1 + bounce) * vn + bounce * 1120 * this.angleSpeed;
         b.vx += nx * j;
         b.vy += ny * j;
         if (rt.flash <= 0.05) {
@@ -387,7 +419,7 @@ export class PinballSim {
       const isCustom = blk.type === 'custom' && blk.shape === 'target';
       if (blk.type !== 'targets' && !isCustom) return;
       const rt = this.rt[i];
-      const e = isCustom ? (blk.bounce ?? 0.35) : 0.35;
+      const e = (isCustom ? blk.bounce ?? 0.35 : 0.35) * this.bounceMul;
       for (const t of rt.targets) {
         if (!t.up) continue;
         const cp = closestPointOnSegment(b.x, b.y, t.x1, t.y1, t.x2, t.y2);
@@ -453,8 +485,9 @@ export class PinballSim {
         }
         rt.inside = inside;
       } else if (shape === 'light') {
-        const r = (blk.type === 'custom' ? customSize(blk) : (blk.size ?? 10)) + BALL_R;
+        const r = (blk.type === 'custom' ? customSize(blk) : blk.size ?? 10) + BALL_R;
         if (dx * dx + dy * dy < r * r) {
+          if (blk.type !== 'custom' && rt.flash < 0.15 && this.onLightHit) this.onLightHit(i);
           rt.flash = Math.max(rt.flash, 0.8);
           if (blk.type === 'custom') {
             if (!rt.inside) {
@@ -495,7 +528,7 @@ export class PinballSim {
       const relN = (b.vx - svx) * nx + (b.vy - svy) * ny;
 
       if (relN < 0) {
-        const e = f.active ? 0.6 : 0.32;
+        const e = (f.active ? 0.6 : 0.32) * this.bounceMul;
         const j = -(1 + e) * relN;
         b.vx += nx * j;
         b.vy += ny * j;

@@ -106,7 +106,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip --clobber
           else
-            gh release create "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip --target "$GITHUB_SHA" --title "Pinball Maker ${tag}" --notes "Pinball Maker ${version}: a neon HD pinball game and table builder — full built-in block library (bumpers, slingshots, drop targets, spinners, rollovers, ramps, rails with loops, walls, lights), custom block creator, up to 5 saved tables, horizontal or vertical play, joystick and keyboard controls. Windows desktop app and HTML5 browser build."
+            gh release create "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip --target "$GITHUB_SHA" --title "Pinball Maker ${tag}" --notes "Pinball Maker ${version}: a neon HD pinball game and table builder — full built-in block library (bumpers, slingshots, drop targets, spinners, rollovers, ramps, rails with loops, walls, lights), custom block creator, up to 5 saved tables, horizontal or vertical play, joystick, keyboard and gamepad controls, two-screen ball-following camera, animated start screen, selectable pinballs, table angle selector, 3D-styled table and features, synthesized sound effects with per-block sound editor, and an animated pixel LED scoreboard. Windows desktop app and HTML5 browser build."
           fi
 
   artwork:

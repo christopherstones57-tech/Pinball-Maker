@@ -154,6 +154,17 @@ function drawBackdrop(ctx, photo) {
       ctx.fillRect(x, y, 1.6, 1.6);
     }
 
+    // faint diagonal sheen across the glossy playfield surface
+    ctx.save();
+    const sheen = ctx.createLinearGradient(0, 0, W, H * 0.6);
+    sheen.addColorStop(0, 'rgba(190,225,255,0.07)');
+    sheen.addColorStop(0.32, 'rgba(190,225,255,0.02)');
+    sheen.addColorStop(0.34, 'rgba(190,225,255,0)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
     // playfield title in the middle of the table
     ctx.save();
     ctx.font = '900 34px -apple-system, system-ui, sans-serif';
@@ -223,11 +234,39 @@ function drawBackdrop(ctx, photo) {
   }
   ctx.restore();
 
-  // outer cabinet frame
+  // raised cabinet frame with beveled rails and an inner shadow
   ctx.save();
-  ctx.strokeStyle = 'rgba(120,140,255,0.28)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, W - 2, H - 2);
+  const frameW = 14;
+  const rail = ctx.createLinearGradient(0, 0, W, H);
+  rail.addColorStop(0, 'rgba(150,205,255,0.6)');
+  rail.addColorStop(0.45, 'rgba(84,96,214,0.4)');
+  rail.addColorStop(1, 'rgba(22,22,78,0.65)');
+  ctx.strokeStyle = rail;
+  ctx.lineWidth = frameW;
+  ctx.strokeRect(frameW / 2, frameW / 2, W - frameW, H - frameW);
+
+  // bright top/left bevel, dark bottom/right bevel
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(225,248,255,0.45)';
+  ctx.beginPath();
+  ctx.moveTo(2, H - 2);
+  ctx.lineTo(2, 2);
+  ctx.lineTo(W - 2, 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(2,3,14,0.55)';
+  ctx.beginPath();
+  ctx.moveTo(W - 2, 2);
+  ctx.lineTo(W - 2, H - 2);
+  ctx.lineTo(2, H - 2);
+  ctx.stroke();
+
+  // inner shadow where the playfield drops into the cabinet
+  ctx.strokeStyle = 'rgba(3,4,18,0.45)';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(frameW + 5, frameW + 5, W - frameW * 2 - 10, H - frameW * 2 - 10);
+  ctx.strokeStyle = 'rgba(140,200,255,0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(frameW, frameW, W - frameW * 2, H - frameW * 2);
   ctx.restore();
 }
 
@@ -300,6 +339,18 @@ export function makeBumperTexture(scene, b) {
     ctx.fillRect(0, 0, size / 4, size / 4);
     ctx.globalAlpha = 1;
 
+    // cast shadow under the bumper for a raised 3D look
+    ctx.fillStyle = 'rgba(2,3,12,0.55)';
+    ctx.beginPath();
+    ctx.arc(c + 3, c + 5, R * 1.04, 0, Math.PI * 2);
+    ctx.fill();
+
+    // extruded dark base ring
+    ctx.fillStyle = '#050718';
+    ctx.beginPath();
+    ctx.arc(c + 1.5, c + 3, R, 0, Math.PI * 2);
+    ctx.fill();
+
     // outer ring: radius = collision radius
     ctx.save();
     ctx.shadowColor = col;
@@ -311,22 +362,47 @@ export function makeBumperTexture(scene, b) {
     ctx.stroke();
     ctx.restore();
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-    ctx.lineWidth = 1.6;
+    // ring bevel: bright rim on top-left, shaded inner edge below
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = R * 0.07;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(c, c, R, Math.PI * 1.05, Math.PI * 1.72);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(4,6,24,0.55)';
+    ctx.lineWidth = R * 0.08;
+    ctx.beginPath();
+    ctx.arc(c, c, R, Math.PI * 0.05, Math.PI * 0.72);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.arc(c, c, R, 0, Math.PI * 2);
     ctx.stroke();
 
     // glowing face disc
-    const face = ctx.createRadialGradient(c - 5, c - 6, 2, c, c, R * 0.84);
+    const face = ctx.createRadialGradient(c - R * 0.3, c - R * 0.34, 2, c, c, R * 0.84);
     face.addColorStop(0, '#ffffff');
-    face.addColorStop(0.35, hot);
-    face.addColorStop(0.8, col);
+    face.addColorStop(0.3, hot);
+    face.addColorStop(0.78, col);
     face.addColorStop(1, '#101436');
     ctx.fillStyle = face;
     ctx.beginPath();
     ctx.arc(c, c, R * 0.84, 0, Math.PI * 2);
     ctx.fill();
+
+    // face inner shadow at the bottom-right and glossy rim at the top-left
+    ctx.strokeStyle = 'rgba(4,6,24,0.4)';
+    ctx.lineWidth = R * 0.13;
+    ctx.beginPath();
+    ctx.arc(c, c, R * 0.78, Math.PI * 0.05, Math.PI * 0.72);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = R * 0.08;
+    ctx.beginPath();
+    ctx.arc(c, c, R * 0.78, Math.PI * 1.08, Math.PI * 1.65);
+    ctx.stroke();
 
     // spokes
     ctx.save();
@@ -343,12 +419,25 @@ export function makeBumperTexture(scene, b) {
     }
     ctx.restore();
 
-    // cap
+    // raised cap with its own bevel and shadow
+    ctx.fillStyle = 'rgba(2,3,12,0.5)';
+    ctx.beginPath();
+    ctx.arc(c + 1.5, c + 2.5, R * 0.4, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#0a1030';
     ctx.beginPath();
     ctx.arc(c, c, R * 0.36, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = hot;
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(c, c, R * 0.36, Math.PI * 1.05, Math.PI * 1.7);
+    ctx.stroke();
+    const capGrad = ctx.createRadialGradient(c - R * 0.08, c - R * 0.1, 1, c, c, R * 0.24);
+    capGrad.addColorStop(0, '#ffffff');
+    capGrad.addColorStop(0.5, hot);
+    capGrad.addColorStop(1, col);
+    ctx.fillStyle = capGrad;
     ctx.beginPath();
     ctx.arc(c, c, R * 0.24, 0, Math.PI * 2);
     ctx.fill();
@@ -406,7 +495,7 @@ export function makeBallTexture(scene) {
 // Flippers: glowing capsules built for one flipper spec { len, r }. The
 // texture is 4x world units, with the pivot point at (r + pad, halfHeight), so
 // the image is placed at the pivot with setOrigin(0.55-ish) and rotated there.
-const FLIPPER_PAD = 6;
+const FLIPPER_PAD = 10;
 
 export const flipperOrigin = (spec) => {
   const totalW = spec.len + spec.r * 2 + FLIPPER_PAD * 2;
@@ -431,6 +520,18 @@ export function makeFlipperTextures(scene) {
       const r = spec.r;
 
       ctx.lineCap = 'round';
+
+      // soft shadow cast onto the playfield
+      ctx.save();
+      ctx.strokeStyle = 'rgba(2,3,12,0.5)';
+      ctx.lineWidth = r * 1.75;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 2.5, cy + 5);
+      ctx.lineTo(x1 + 2.5, cy + 5);
+      ctx.stroke();
+      ctx.restore();
+
+      // neon glow
       ctx.save();
       ctx.shadowColor = color;
       ctx.shadowBlur = 10;
@@ -442,10 +543,21 @@ export function makeFlipperTextures(scene) {
       ctx.stroke();
       ctx.restore();
 
+      // extruded dark underside
+      ctx.strokeStyle = '#050718';
+      ctx.lineWidth = r * 1.85;
+      ctx.beginPath();
+      ctx.moveTo(x0, cy + r * 0.28);
+      ctx.lineTo(x1, cy + r * 0.28);
+      ctx.stroke();
+
+      // rounded body with cylindrical shading
       const grad = ctx.createLinearGradient(0, cy - r, 0, cy + r);
-      grad.addColorStop(0, hot);
-      grad.addColorStop(0.45, color);
-      grad.addColorStop(1, '#160b34');
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.16, hot);
+      grad.addColorStop(0.5, color);
+      grad.addColorStop(0.84, '#241148');
+      grad.addColorStop(1, '#0d0722');
       ctx.strokeStyle = grad;
       ctx.lineWidth = r * 1.55;
       ctx.beginPath();
@@ -453,25 +565,44 @@ export function makeFlipperTextures(scene) {
       ctx.lineTo(x1, cy);
       ctx.stroke();
 
-      // hot core highlight
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      // dark lower rim and bright top highlight give the capsule volume
+      ctx.strokeStyle = 'rgba(4,5,22,0.5)';
+      ctx.lineWidth = r * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 3, cy + r * 0.58);
+      ctx.lineTo(x1 - 3, cy + r * 0.58);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.88)';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(x0 + 3, cy - r * 0.3);
-      ctx.lineTo(x1 - 3, cy - r * 0.3);
+      ctx.moveTo(x0 + 3, cy - r * 0.32);
+      ctx.lineTo(x1 - 3, cy - r * 0.32);
       ctx.stroke();
 
-      // pivot cap
+      // pivot cap, raised
+      ctx.fillStyle = 'rgba(2,3,12,0.55)';
+      ctx.beginPath();
+      ctx.arc(x0 + 1.5, cy + 2.5, r * 0.7, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = '#0d1230';
       ctx.beginPath();
       ctx.arc(x0, cy, r * 0.62, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x0, cy, r * 0.62, Math.PI * 1.05, Math.PI * 1.7);
+      ctx.stroke();
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(x0, cy, r * 0.62, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = hot;
+      const cap = ctx.createRadialGradient(x0 - 1.5, cy - 1.5, 0.5, x0, cy, r * 0.26);
+      cap.addColorStop(0, '#ffffff');
+      cap.addColorStop(0.5, hot);
+      cap.addColorStop(1, color);
+      ctx.fillStyle = cap;
       ctx.beginPath();
       ctx.arc(x0, cy, r * 0.24, 0, Math.PI * 2);
       ctx.fill();

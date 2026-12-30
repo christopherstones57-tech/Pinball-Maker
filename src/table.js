@@ -3,6 +3,15 @@
 // lane on the right. Bumpers and other blocks are editable, and live in a
 // layout (see tableData.js).
 
+// Table incline: gravity and playfield speeds scale with the chosen angle so
+// a flatter table plays slower and a steeper table plays faster.
+export const TABLE_ANGLE = {
+  min: 3,
+  max: 10,
+  default: 6.5,
+  ref: 6.5
+};
+
 export const TABLE = {
   W: 540,
   H: 1920,
