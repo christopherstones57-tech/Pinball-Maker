@@ -18,6 +18,15 @@ import { normalizeTableColors, lightenColor, darkenColor } from '../palette.js';
 import { loadActiveLayout, getActiveTableId, getActiveTableName, loadHighScore, saveHighScore } from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
 import { uphillLoopCenter } from '../blocks.js';
+import {
+  getMusicSettings,
+  onMusicChange,
+  nextMusicTrack,
+  prevMusicTrack,
+  toggleMusic,
+  unlockMusic
+} from '../music.js';
+import { missionLabel, normalizeMissions, JACKPOT_BONUS } from '../missions.js';
 import { BlockView } from '../blockview.js';
 import { Hud } from '../hud.js';
 import { registerIcons } from '../icons.js';
@@ -159,6 +168,7 @@ export class PlayScene extends Phaser.Scene {
     this.sim.onRolloverHit = (i) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x9a6bff, 'rollover');
     this.sim.onBlockHit = (i, power) => this.onBlockCollision(i, power);
     this.sim.onRampLoop = (i) => this.onRampLoop(i);
+    this.sim.onCraneRelease = (i) => this.onCraneRelease(i);
     this.sim.onLightHit = (i) => {
       this.playBlockSfxThrottled(i, 140, 0.6);
       if (this.hud) this.hud.lightLane(i);
@@ -176,6 +186,7 @@ export class PlayScene extends Phaser.Scene {
     this.buildBallPicker();
     this.buildStartScreen();
     this.buildAudioPanel();
+    this.setupMissions();
     this.applyBallLook();
     this.setupKeys();
     this.input.on('pointerdown', () => unlockAudio());
@@ -189,6 +200,9 @@ export class PlayScene extends Phaser.Scene {
     this.jackpotCooldown = 0;
     this.sparks.length = 0;
     this.audioUnsub = onAudioChange(() => this.applyAudioUi());
+    this.musicUnsub = onMusicChange(() => {
+      if (this.audioPanelOpen) this.refreshAudioPanel();
+    });
     this.applyAudioUi();
 
     this.scale.on('resize', this.onResize, this);
@@ -196,6 +210,7 @@ export class PlayScene extends Phaser.Scene {
       this.scale.off('resize', this.onResize, this);
       this.input.keyboard.removeAllKeys(true);
       if (this.audioUnsub) this.audioUnsub();
+      if (this.musicUnsub) this.musicUnsub();
     });
 
     this.onResize(this.scale.gameSize);
@@ -525,6 +540,92 @@ export class PlayScene extends Phaser.Scene {
       .setAlpha(0);
   }
 
+  // ---------- missions ----------
+
+  setupMissions() {
+    const defs = normalizeMissions(this.layout && this.layout.missions);
+    this.missionState = defs.map((m) => ({ ...m, progress: 0, done: false }));
+    if (!this.missionText) {
+      this.missionText = this.add
+        .text(0, 0, '', {
+          fontFamily: MONO,
+          fontSize: '11px',
+          fontStyle: '800',
+          color: '#dfe4ff',
+          backgroundColor: 'rgba(6,8,31,0.8)',
+          padding: { x: 6, y: 4 },
+          lineSpacing: 2
+        })
+        .setDepth(305)
+        .setVisible(false);
+    }
+    this.updateMissionText();
+    this.layoutMissionText();
+  }
+
+  layoutMissionText() {
+    if (!this.missionText || !this.lay) return;
+    const hh = this.lay.hud ? this.lay.hud.h : 64;
+    this.missionText.setPosition(8, hh + 8);
+  }
+
+  updateMissionText() {
+    if (!this.missionText) return;
+    if (!this.missionState || !this.missionState.length) {
+      this.missionText.setVisible(false);
+      return;
+    }
+    const lines = ['MISSIONS'];
+    for (const m of this.missionState) {
+      lines.push(`${m.done ? '[x]' : '[ ]'} ${missionLabel(m)} ${m.progress}/${m.count}`);
+    }
+    this.missionText.setText(lines.join('\n'));
+    this.missionText.setVisible(this.state === 'play');
+  }
+
+  progressMission(kind, n = 1) {
+    if (this.state !== 'play' || !this.missionState || !this.missionState.length) return;
+    let changed = false;
+    let completedNow = false;
+    for (const m of this.missionState) {
+      if (m.done) continue;
+      if (m.kind !== kind && m.kind !== 'any') continue;
+      m.progress = Math.min(m.count, m.progress + n);
+      changed = true;
+      if (m.progress >= m.count) {
+        m.done = true;
+        completedNow = true;
+      }
+    }
+    if (!changed) return;
+    this.updateMissionText();
+    if (!completedNow) return;
+    if (this.missionState.every((m) => m.done)) {
+      this.awardMissionJackpot();
+    } else {
+      this.showBanner('MISSION COMPLETE!');
+      playSfx('bonus');
+    }
+  }
+
+  awardMissionJackpot() {
+    this.jackpotCooldown = 0;
+    const b = this.sim.ball;
+    this.addScore(JACKPOT_BONUS, b.x, b.y - 40, 0xffb31f);
+    this.triggerJackpot();
+    this.showBanner('JACKPOT!');
+    playSfx('bonus');
+    haptic('impact');
+    this.time.delayedCall(2600, () => {
+      if (this.state !== 'play' || !this.missionState) return;
+      for (const m of this.missionState) {
+        m.progress = 0;
+        m.done = false;
+      }
+      this.updateMissionText();
+    });
+  }
+
   // ---------- audio controls ----------
 
   applyAudioUi() {
@@ -565,6 +666,51 @@ export class PlayScene extends Phaser.Scene {
     this.audioMuteText = this.add
       .text(0, 0, 'SOUND ON', { fontFamily: SANS, fontSize: '13px', fontStyle: '900', color: '#ffffff' })
       .setOrigin(0.5);
+
+    this.musicLabel = this.add
+      .text(0, 0, 'MUSIC', { fontFamily: SANS, fontSize: '10px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.musicCount = this.add
+      .text(0, 0, '1 / 15', { fontFamily: SANS, fontSize: '10px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(1, 0.5);
+    this.musicName = this.add
+      .text(0, 0, '', { fontFamily: SANS, fontSize: '14px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0, 0.5);
+    this.musicGenre = this.add
+      .text(0, 0, '', { fontFamily: SANS, fontSize: '9px', fontStyle: '800', color: '#2ee6ff' })
+      .setOrigin(0, 0.5);
+    this.musicPrevBg = this.add.image(0, 0, 'ui-chip').setInteractive({ useHandCursor: true }).setDepth(482);
+    this.musicPrevIcon = this.add.image(0, 0, 'icon-rotate-ccw').setTint(0xffffff).setDepth(483);
+    this.musicNextBg = this.add.image(0, 0, 'ui-chip').setInteractive({ useHandCursor: true }).setDepth(482);
+    this.musicNextIcon = this.add.image(0, 0, 'icon-rotate-cw').setTint(0xffffff).setDepth(483);
+    this.musicToggleZone = this.add.zone(0, 0, 10, 34).setInteractive({ useHandCursor: true }).setDepth(481);
+    this.musicToggleText = this.add
+      .text(0, 0, 'MUSIC ON', { fontFamily: SANS, fontSize: '12px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0.5);
+    this.musicPrevBg.on('pointerdown', () => {
+      unlockAudio();
+      unlockMusic();
+      prevMusicTrack();
+      playSynth({ pitch: 620, wave: 'sine', decay: 0.07, sweep: 110, noise: 0 }, 0.6);
+      haptic('tick');
+      this.refreshAudioPanel();
+    });
+    this.musicNextBg.on('pointerdown', () => {
+      unlockAudio();
+      unlockMusic();
+      nextMusicTrack();
+      playSynth({ pitch: 740, wave: 'sine', decay: 0.07, sweep: 110, noise: 0 }, 0.6);
+      haptic('tick');
+      this.refreshAudioPanel();
+    });
+    this.musicToggleZone.on('pointerup', () => {
+      unlockAudio();
+      unlockMusic();
+      toggleMusic();
+      playSynth({ pitch: 680, wave: 'sine', decay: 0.08, sweep: -80, noise: 0 }, 0.6);
+      haptic('tick');
+      this.refreshAudioPanel();
+    });
     this.audioRoot.add([
       this.audioBg,
       this.audioTitle,
@@ -573,6 +719,16 @@ export class PlayScene extends Phaser.Scene {
       this.audioTrackZone,
       this.audioMuteButton,
       this.audioMuteText,
+      this.musicLabel,
+      this.musicCount,
+      this.musicName,
+      this.musicGenre,
+      this.musicPrevBg,
+      this.musicPrevIcon,
+      this.musicNextBg,
+      this.musicNextIcon,
+      this.musicToggleZone,
+      this.musicToggleText,
       this.audioCloseBg,
       this.audioCloseIcon
     ]);
@@ -636,7 +792,7 @@ export class PlayScene extends Phaser.Scene {
     const w = this.lay.width;
     const h = this.lay.height;
     const pw = Math.min(340, w - 20);
-    const ph = Math.min(212, h - 16);
+    const ph = Math.min(338, h - 16);
     const px = w / 2 - pw / 2;
     const py = h / 2 - ph / 2;
     this.audioBlocker.setSize(w, h);
@@ -691,7 +847,7 @@ export class PlayScene extends Phaser.Scene {
 
     const bx = px + 18;
     const bw = pw - 36;
-    const by = py + ph - 60;
+    const by = py + ph - 56;
     const bh = 38;
     g.fillStyle(0x03041a, 0.85);
     g.fillRoundedRect(bx, by + 4, bw, bh, 19);
@@ -704,6 +860,51 @@ export class PlayScene extends Phaser.Scene {
       this.audioMuteButton.input.hitArea.setSize(bw, bh);
     }
     this.audioMuteText.setPosition(bx + bw / 2, by + bh / 2).setText(muted ? 'MUTED' : 'SOUND ON');
+
+    // music selector: fifteen tunes, pick and switch them here
+    const ms = getMusicSettings();
+    const mTop = py + 118;
+    const mH = 150;
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(bx, mTop + 4, bw, mH, 14);
+    g.fillStyle(0x0a0c28, 0.92);
+    g.fillRoundedRect(bx, mTop, bw, mH, 14);
+    g.lineStyle(1.5, 0x3d4388, 0.9);
+    g.strokeRoundedRect(bx, mTop, bw, mH, 14);
+    this.musicLabel.setPosition(bx + 12, mTop + 18);
+    this.musicCount.setPosition(bx + bw - 12, mTop + 18).setText(`${ms.track} / ${ms.count}`);
+    this.musicName.setPosition(bx + 12, mTop + 42).setText(ms.name).setFontSize(14);
+    if (this.musicName.width > bw - 24) this.musicName.setFontSize(10);
+    this.musicGenre.setPosition(bx + 12, mTop + 62).setText(ms.genre);
+
+    const cs = 32;
+    const cy2 = mTop + mH - 34;
+    this.musicPrevBg.setPosition(bx + 14 + cs / 2, cy2).setDisplaySize(cs, cs);
+    this.musicPrevIcon
+      .setPosition(bx + 14 + cs / 2, cy2)
+      .setDisplaySize(cs * 0.56, cs * 0.56)
+      .setTint(ms.playing ? 0xffffff : 0x6a72b0);
+    this.musicNextBg.setPosition(bx + bw - 14 - cs / 2, cy2).setDisplaySize(cs, cs);
+    this.musicNextIcon
+      .setPosition(bx + bw - 14 - cs / 2, cy2)
+      .setDisplaySize(cs * 0.56, cs * 0.56)
+      .setTint(ms.playing ? 0xffffff : 0x6a72b0);
+    const tw = bw - 105;
+    const tx = bx + bw / 2;
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(tx - tw / 2, cy2 - 13, tw, 32, 16);
+    g.fillStyle(ms.playing ? 0x143a34 : 0x3a1030, 0.95);
+    g.fillRoundedRect(tx - tw / 2, cy2 - 17, tw, 32, 16);
+    g.lineStyle(2, ms.playing ? 0x4dffb8 : 0xff3fb4, 0.9);
+    g.strokeRoundedRect(tx - tw / 2, cy2 - 17, tw, 32, 16);
+    this.musicToggleZone.setPosition(tx, cy2 - 1).setSize(tw, 34);
+    if (this.musicToggleZone.input && this.musicToggleZone.input.hitArea) {
+      this.musicToggleZone.input.hitArea.setSize(tw, 34);
+    }
+    this.musicToggleText
+      .setPosition(tx, cy2 - 1)
+      .setText(ms.playing ? 'MUSIC ON' : 'MUSIC OFF')
+      .setFontSize(tw < 90 ? 10 : 12);
   }
 
   // ---------- attract / start screen ----------
@@ -1051,6 +1252,7 @@ export class PlayScene extends Phaser.Scene {
     this.jackpotCooldown = 0;
     if (this.sparkGfx) this.sparkGfx.clear();
     if (this.lightShowGfx) this.lightShowGfx.clear();
+    this.setupMissions();
     this.layoutStartScreen();
     this.updateStartScreen(this.time.now, 0);
   }
@@ -1076,6 +1278,7 @@ export class PlayScene extends Phaser.Scene {
     this.releaseJoystick();
     if (this.hud) this.hud.resetFeatures();
     this.refreshHud();
+    this.setupMissions();
     this.startLightShow('start');
     this.showBanner('BALL 1');
     haptic('impact');
@@ -1309,6 +1512,7 @@ export class PlayScene extends Phaser.Scene {
     const lay = computeLayout(w, h);
     this.lay = lay;
     this.hud.layout(lay);
+    this.layoutMissionText();
 
     // The table is two screens high: fit its width to the play area and let
     // the camera scroll along its length following the ball.
@@ -2107,6 +2311,7 @@ export class PlayScene extends Phaser.Scene {
     this.addShake(1.8, 0.16);
     playBlockSound(b);
     haptic('bumper');
+    this.progressMission('bumper');
   }
 
   onSlingHit(i) {
@@ -2117,11 +2322,13 @@ export class PlayScene extends Phaser.Scene {
     this.addShake(1.2, 0.14);
     playBlockSound(s, 0.8);
     haptic('tick');
+    this.progressMission('sling');
   }
 
   onTargetHit(i) {
     const b = this.layout.blocks[i];
     this.onBlockScore(i, b.color ?? 0xffb31f, 'target');
+    this.progressMission('target');
     const rt = this.sim.rt[i];
     if (rt.targets && rt.targets.length > 1 && rt.targets.every((t) => !t.up)) {
       setTimeout(() => playSfx('bonus'), 110);
@@ -2138,6 +2345,7 @@ export class PlayScene extends Phaser.Scene {
     else playBlockSound(b);
     if (kind === 'target') haptic('bumper');
     else haptic('tick');
+    if (kind === 'spinner' || kind === 'rollover') this.progressMission(kind);
   }
 
   playBlockSfxThrottled(i, minMs = 80, level = 1) {
@@ -2158,6 +2366,19 @@ export class PlayScene extends Phaser.Scene {
     this.addShake(2, 0.18);
     playBlockSound(b);
     haptic('bumper');
+    this.progressMission('loop');
+  }
+
+  onCraneRelease(i) {
+    const b = this.layout.blocks[i];
+    if (!b) return;
+    const col = b.color ?? 0xffb31f;
+    this.addScore(b.points ?? 500, b.x, b.y - 30, col);
+    this.spawnSparks(b.x, b.y, col, 12, 460);
+    this.addShake(1.8, 0.16);
+    playBlockSound(b);
+    haptic('bumper');
+    this.progressMission('crane');
   }
 
   onBlockCollision(i, power) {

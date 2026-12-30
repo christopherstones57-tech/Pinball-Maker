@@ -100,6 +100,13 @@ export function unlockAudio() {
   if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
 }
 
+// The shared Web Audio context and master bus, for the music engine to
+// connect into so mute and master volume control everything together.
+export function getAudioEngine() {
+  const ac = ensureAudio();
+  return ac ? { ctx: ac, master } : null;
+}
+
 // --- editable block sound parameters ---------------------------------------
 
 export const SFX_WAVES = [
@@ -121,6 +128,10 @@ const BLOCK_SFX_DEFAULTS = {
   bumper: { pitch: 880, wave: 'sine', decay: 0.16, sweep: 320, noise: 0.02 },
   sling: { pitch: 420, wave: 'square', decay: 0.12, sweep: -160, noise: 0.15 },
   targets: { pitch: 640, wave: 'triangle', decay: 0.11, sweep: -200, noise: 0.2 },
+  targetsMini: { pitch: 840, wave: 'triangle', decay: 0.08, sweep: 140, noise: 0.15 },
+  targetSingle: { pitch: 380, wave: 'square', decay: 0.16, sweep: -160, noise: 0.2 },
+  targetStar: { pitch: 980, wave: 'sine', decay: 0.24, sweep: 420, noise: 0.04 },
+  target: { pitch: 640, wave: 'triangle', decay: 0.11, sweep: -200, noise: 0.2 },
   spinner: { pitch: 1100, wave: 'sawtooth', decay: 0.2, sweep: 500, noise: 0.05 },
   rollover: { pitch: 660, wave: 'sine', decay: 0.3, sweep: 240, noise: 0 },
   guide: { pitch: 300, wave: 'triangle', decay: 0.09, sweep: 60, noise: 0.12 },
@@ -132,6 +143,7 @@ const BLOCK_SFX_DEFAULTS = {
   loopR: { pitch: 520, wave: 'triangle', decay: 0.14, sweep: 260, noise: 0.1 },
   uphillL: { pitch: 420, wave: 'triangle', decay: 0.22, sweep: 900, noise: 0.06 },
   uphillR: { pitch: 460, wave: 'triangle', decay: 0.22, sweep: 940, noise: 0.06 },
+  crane: { pitch: 300, wave: 'sawtooth', decay: 0.28, sweep: 760, noise: 0.1 },
   custom: { pitch: 880, wave: 'sine', decay: 0.16, sweep: 320, noise: 0.02 }
 };
 

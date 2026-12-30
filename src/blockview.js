@@ -13,11 +13,12 @@ import {
   makeRampTexture,
   makeRailsTexture,
   makeUphillTexture,
+  makeCraneTextures,
   makeWallTexture,
   makeLightTexture,
   makeCustomTextures
 } from './blockart.js';
-import { targetOffsets } from './blocks.js';
+import { targetOffsets, targetSpec } from './blocks.js';
 
 const ADD = Phaser.BlendModes.ADD;
 
@@ -77,16 +78,29 @@ export class BlockView {
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
       this.parts.size = Math.max(art.w, art.h);
       this.glow = this.addGlow(0, 0, art.w * 1.1, art.h * 1.1, b.color ?? 0xff3fb4);
-    } else if (b.type === 'targets') {
-      const tcol = b.color ?? 0xffb31f;
-      const up = makeTargetTexture(s, false, tcol);
-      const down = makeTargetTexture(s, true, tcol);
+    } else if (
+      b.type === 'targets' ||
+      b.type === 'targetsMini' ||
+      b.type === 'targetSingle' ||
+      b.type === 'targetStar'
+    ) {
+      const tcol = b.color ?? (b.type === 'targetStar' ? 0xffe066 : 0xffb31f);
+      const spec = targetSpec(b);
+      const style = b.type === 'targetStar' ? 'star' : 'bar';
+      const up = makeTargetTexture(s, false, tcol, spec.halfW, style);
+      const down = makeTargetTexture(s, true, tcol, spec.halfW, style);
       this.targetKeys = { up: up.key, down: down.key };
-      this.parts.targets = targetOffsets(b).map((off) => {
+      this.parts.targets = spec.offsets.map((off) => {
         const img = this.addImg(up.key, off, 0, up.w, up.h);
         const glow = this.addGlow(off, 0, up.w * 1.3, up.h * 1.5, tcol);
         return { img, glow };
       });
+    } else if (b.type === 'crane') {
+      const art = makeCraneTextures(s, b);
+      this.parts.base = this.addImg(art.baseKey, 0, 0, 64, 64);
+      this.parts.arm = this.addImg(art.armKey, 0, 0, art.armW, art.armH, art.armOx, art.armOy);
+      this.craneGlow = this.addGlow(0, 0, 64, 64, b.color ?? 0xffb31f);
+      this.glow = this.addGlow(0, 0, 96, 96, b.color ?? 0xffb31f);
     } else if (b.type === 'spinner') {
       const scol = b.color ?? 0x4dffb8;
       const art = makeSpinnerTextures(s, scol);
@@ -182,12 +196,14 @@ export class BlockView {
         ambient = 0.08;
       } else if (kind === 'spinner') {
         ambient = 0.08 + 0.06 * Math.abs(Math.cos(rt ? rt.angle : 0));
-      } else if (kind === 'targets' || kind === 'target') {
+      } else if (kind === 'targets' || kind === 'target' || kind === 'targetSingle' || kind === 'targetStar' || kind === 'targetsMini') {
         ambient = 0.05;
       } else if (kind === 'rails' || kind === 'loopL' || kind === 'loopR') {
         ambient = 0.06;
       } else if (kind === 'uphillL' || kind === 'uphillR') {
         ambient = 0.07 + 0.04 * Math.sin(t / 480 + b.x * 0.01);
+      } else if (kind === 'crane') {
+        ambient = 0.08 + 0.04 * Math.sin(t / 420 + b.x * 0.01);
       }
       this.glow.setAlpha(Math.min(1, ambient + 0.9 * (flash || 0)));
     }
@@ -195,7 +211,7 @@ export class BlockView {
     if (kind === 'bumper') {
       const size = this.parts.size * (1 + 0.13 * flash);
       this.parts.img.setDisplaySize(size, size);
-    } else if (kind === 'targets' || kind === 'target') {
+    } else if (kind === 'targets' || kind === 'target' || kind === 'targetSingle' || kind === 'targetStar' || kind === 'targetsMini') {
       const states = rt ? rt.targets : null;
       this.parts.targets.forEach((t, i) => {
         const down = states ? !states[i].up : false;
@@ -207,6 +223,19 @@ export class BlockView {
         t.img.setAlpha(down ? 0.75 : 1);
         t.glow.setAlpha(0.9 * Math.max(tf, flash));
       });
+    } else if (kind === 'crane') {
+      const len = b.len ?? 120;
+      const swing = b.swing ?? (140 * Math.PI) / 180;
+      const armT = rt ? rt.armT ?? 0 : 0;
+      const a = swing * armT;
+      if (this.parts.arm) this.parts.arm.setRotation(a);
+      if (this.craneGlow) {
+        this.craneGlow.setPosition(Math.cos(a) * len, Math.sin(a) * len);
+        const active = rt ? rt.craneActive ?? 0 : 0;
+        this.craneGlow.setAlpha(
+          Math.min(1, 0.16 + active * 0.55 + (flash || 0) * 0.5 + 0.07 * Math.sin(((time || 0) / 220) + b.x * 0.01))
+        );
+      }
     } else if (kind === 'spinner') {
       const angle = rt ? rt.angle : 0;
       const squash = Math.max(0.1, Math.abs(Math.cos(angle)));

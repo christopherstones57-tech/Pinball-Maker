@@ -12,11 +12,13 @@ import {
   rampPaths,
   railsPath,
   uphillPath,
+  craneTip,
   localToWorld,
   SPINNER_RADIUS
 } from './blocks.js';
 import { TABLE_ANGLE } from './table.js';
 import { normalizeTableColors, DEFAULT_TABLE_COLORS } from './palette.js';
+import { normalizeMissions } from './missions.js';
 
 export const GRID = 24;
 export const MAX_TABLES = 5;
@@ -32,6 +34,7 @@ export function defaultLayout() {
     angle: TABLE_ANGLE.default,
     colors: { ...DEFAULT_TABLE_COLORS },
     customBlocks: [],
+    missions: [],
     blocks: []
   };
 }
@@ -101,13 +104,51 @@ function drawThumbBlock(ctx, b, k) {
     ctx.globalAlpha = 1;
     ctx.lineWidth = 1.5;
     ctx.stroke();
-  } else if (visible === 'targets' || visible === 'target') {
-    const half = visible === 'targets' ? (Math.max(1, Math.round(b.count ?? 3)) * 26) / 2 : (b.size ?? 40) / 2;
+  } else if (visible === 'targets' || visible === 'target' || visible === 'targetsMini') {
+    const half =
+      visible === 'targetsMini'
+        ? (Math.max(2, Math.min(5, Math.round(b.count ?? 3))) * 18) / 2
+        : visible === 'targets'
+          ? (Math.max(1, Math.round(b.count ?? 3)) * 26) / 2
+          : (b.size ?? 40) / 2;
     ctx.save();
     ctx.translate(b.x * k, b.y * k);
     ctx.rotate(b.rot || 0);
     ctx.fillRect(-half * k, -3, half * 2 * k, 6);
     ctx.restore();
+  } else if (visible === 'targetSingle') {
+    const half = Math.max(24, Math.min(64, b.width ?? 44)) / 2;
+    ctx.save();
+    ctx.translate(b.x * k, b.y * k);
+    ctx.rotate(b.rot || 0);
+    ctx.fillRect(-half * k, -3, half * 2 * k, 6);
+    ctx.restore();
+  } else if (visible === 'targetStar') {
+    ctx.save();
+    ctx.translate(b.x * k, b.y * k);
+    ctx.rotate(b.rot || 0);
+    ctx.beginPath();
+    for (let j = 0; j < 10; j++) {
+      const r = (j % 2 === 0 ? 15 : 7) * k;
+      const a = -Math.PI / 2 + (j * Math.PI) / 5;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (j === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (visible === 'crane') {
+    const tip = craneTip(b);
+    ctx.lineWidth = 2.2;
+    strokePath(ctx, [{ x: b.x, y: b.y }, tip], k);
+    ctx.beginPath();
+    ctx.arc(tip.x * k, tip.y * k, 9 * k, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(b.x * k, b.y * k, 5 * k, 0, Math.PI * 2);
+    ctx.fill();
   } else if (visible === 'wall') {
     const half = (b.type === 'custom' ? b.size ?? 40 : b.len ?? 120) / 2;
     const pts = localToWorld(b, [
@@ -214,6 +255,7 @@ function readTable(raw) {
     ? Math.max(TABLE_ANGLE.min, Math.min(TABLE_ANGLE.max, angle))
     : TABLE_ANGLE.default;
   layout.colors = normalizeTableColors(layout.colors);
+  layout.missions = normalizeMissions(layout.missions);
   layout.bg = null;
   try {
     layout.bg = window.localStorage.getItem(bgKey(raw.id)) || null;
@@ -258,6 +300,7 @@ function migrateLegacy() {
   if (!Array.isArray(l.customBlocks)) l.customBlocks = [];
   if (typeof l.angle !== 'number') l.angle = TABLE_ANGLE.default;
   l.colors = normalizeTableColors(l.colors);
+  l.missions = normalizeMissions(l.missions);
   if (!l.bg) l.bg = bg || null;
   const id = uid();
   const table = { id, name: 'MY TABLE', thumb: buildThumbnail(l), updatedAt: Date.now(), layout: l };

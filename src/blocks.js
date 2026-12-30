@@ -207,6 +207,7 @@ function railsBounds(b) {
 // to a loop that curls to the left (uphillL) or right (uphillR) of the track,
 // with a short exit lip beyond the loop.
 export const UPHILL_WIDTH = 38;
+export const UPHILL_OPENING = 48;
 
 function uphillDir(b) {
   return b.type === 'uphillL' ? -1 : 1;
@@ -241,16 +242,73 @@ function uphillHit(b, x, y, pad) {
   const s = Math.sin(b.rot || 0);
   const lx = (x - b.x) * c + (y - b.y) * s;
   const ly = -(x - b.x) * s + (y - b.y) * c;
+  if (lx >= -18 && lx <= 44 && Math.abs(ly) <= UPHILL_OPENING) return true;
   return distToPolyline(lx, ly, uphillPath(b)) <= Math.max(12, UPHILL_WIDTH / 2) + pad;
 }
 
 function uphillBounds(b) {
-  const pts = localToWorld(b, uphillPath(b));
+  const pts = localToWorld(
+    b,
+    uphillPath(b).concat([
+      { x: -16, y: -UPHILL_OPENING },
+      { x: -16, y: UPHILL_OPENING },
+      { x: 46, y: -UPHILL_OPENING },
+      { x: 46, y: UPHILL_OPENING }
+    ])
+  );
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   const x0 = Math.min(...xs);
   const y0 = Math.min(...ys);
   return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+}
+
+// Drop-target variants share one geometry helper: normal banks, mini banks,
+// one wide target and a round star target.
+export function targetSpec(b) {
+  if (b.type === 'custom' && b.shape === 'target') {
+    return { offsets: [0], halfW: customSize(b) / 2, halfH: TARGET_HALF_H };
+  }
+  if (b.type === 'targetSingle') {
+    const w = Math.max(24, Math.min(64, b.width ?? 44));
+    return { offsets: [0], halfW: w / 2, halfH: TARGET_HALF_H };
+  }
+  if (b.type === 'targetStar') return { offsets: [0], halfW: 15, halfH: 15 };
+  if (b.type === 'targetsMini') {
+    const count = Math.max(2, Math.min(5, Math.round(b.count ?? 3)));
+    const spacing = 18;
+    const offsets = [];
+    for (let i = 0; i < count; i++) offsets.push((i - (count - 1) / 2) * spacing);
+    return { offsets, halfW: 7, halfH: TARGET_HALF_H };
+  }
+  return { offsets: targetOffsets(b), halfW: TARGET_HALF_W, halfH: TARGET_HALF_H };
+}
+
+function targetBankHit(b, x, y, pad) {
+  const spec = targetSpec(b);
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const lx = (x - b.x) * c + (y - b.y) * s;
+  const ly = -(x - b.x) * s + (y - b.y) * c;
+  return spec.offsets.some((off) => Math.abs(lx - off) <= spec.halfW + pad && Math.abs(ly) <= spec.halfH + pad);
+}
+
+function targetBankBounds(b) {
+  const spec = targetSpec(b);
+  const maxOff = Math.max(...spec.offsets.map((o) => Math.abs(o)));
+  const half = maxOff + spec.halfW;
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const w = Math.abs(c) * half * 2 + Math.abs(s) * spec.halfH * 2;
+  const h = Math.abs(s) * half * 2 + Math.abs(c) * spec.halfH * 2;
+  return { x: b.x - w / 2, y: b.y - h / 2, w, h };
+}
+
+// Magnet crane: the pivot sits at the block position, the arm reaches out
+// along its rotation and the magnet tip at the far end grabs the ball.
+export function craneTip(b, angle = b.rot || 0) {
+  const len = b.len ?? 120;
+  return { x: b.x + Math.cos(angle) * len, y: b.y + Math.sin(angle) * len };
 }
 
 export function targetOffsets(b) {
@@ -374,6 +432,117 @@ export const BLOCK_TYPES = {
       const w = Math.abs(c) * half * 2 + Math.abs(s) * TARGET_HALF_H * 2;
       const h = Math.abs(s) * half * 2 + Math.abs(c) * TARGET_HALF_H * 2;
       return { x: b.x - w / 2, y: b.y - h / 2, w, h };
+    }
+  },
+
+  targetsMini: {
+    label: 'MINI TARGETS',
+    short: 'MINI',
+    icon: 'rows-3',
+    tint: 0xff7a9a,
+    rotatable: true,
+    defaults: () => ({ rot: 0, count: 3, points: 50, resetDelay: 1, color: 0xff7a9a }),
+    fields: [
+      num('count', 'COUNT', 2, 5, 1),
+      num('points', 'POINTS', 10, 300, 10),
+      num('resetDelay', 'RESET S', 0.5, 5, 0.5, { decimals: 1 }),
+      colorField(),
+      angleField()
+    ],
+    hit: (b, x, y, pad) => targetBankHit(b, x, y, pad),
+    bounds: targetBankBounds
+  },
+
+  targetSingle: {
+    label: 'BIG DROP TARGET',
+    short: 'BIG TARGET',
+    icon: 'target',
+    tint: 0xffb31f,
+    rotatable: true,
+    defaults: () => ({ rot: 0, width: 44, points: 250, resetDelay: 2.5, color: 0xffb31f }),
+    fields: [
+      num('width', 'WIDTH', 24, 64, 4),
+      num('points', 'POINTS', 50, 1000, 50),
+      num('resetDelay', 'RESET S', 0.5, 5, 0.5, { decimals: 1 }),
+      colorField(),
+      angleField()
+    ],
+    hit: (b, x, y, pad) => targetBankHit(b, x, y, pad),
+    bounds: targetBankBounds
+  },
+
+  targetStar: {
+    label: 'STAR TARGET',
+    short: 'STAR TARGET',
+    icon: 'star',
+    tint: 0xffe066,
+    rotatable: true,
+    defaults: () => ({ rot: 0, points: 300, resetDelay: 2, color: 0xffe066 }),
+    fields: [
+      num('points', 'POINTS', 50, 1000, 50),
+      num('resetDelay', 'RESET S', 0.5, 5, 0.5, { decimals: 1 }),
+      colorField(),
+      angleField()
+    ],
+    hit: (b, x, y, pad) => targetBankHit(b, x, y, pad),
+    bounds: targetBankBounds
+  },
+
+  crane: {
+    label: 'MAGNET CRANE',
+    short: 'CRANE',
+    icon: 'magnet',
+    tint: 0xffb31f,
+    rotatable: true,
+    defaults: () => ({ rot: Math.PI / 2, len: 120, swing: 140 * DEG, points: 500, color: 0xffb31f }),
+    fields: [
+      num('len', 'ARM LENGTH', 70, 180, 10),
+      {
+        kind: 'number',
+        key: 'swing',
+        label: 'SWING',
+        min: -170,
+        max: 170,
+        step: 10,
+        suffix: '°',
+        get: (b) => Math.round((b.swing ?? 140 * DEG) / DEG),
+        set: (b, v) => {
+          b.swing = v * DEG;
+        }
+      },
+      num('points', 'POINTS', 100, 1000, 50),
+      colorField(),
+      angleField()
+    ],
+    hit: (b, x, y, pad) => {
+      const len = b.len ?? 120;
+      const c = Math.cos(b.rot || 0);
+      const s = Math.sin(b.rot || 0);
+      const dx = x - b.x;
+      const dy = y - b.y;
+      const lx = dx * c + dy * s;
+      const ly = -dx * s + dy * c;
+      return (
+        Math.hypot(lx, ly) <= 26 + pad ||
+        (lx >= 0 && lx <= len && Math.abs(ly) <= 12 + pad) ||
+        Math.hypot(lx - len, ly) <= 18 + pad
+      );
+    },
+    bounds: (b) => {
+      const len = b.len ?? 120;
+      const c = Math.cos(b.rot || 0);
+      const s = Math.sin(b.rot || 0);
+      const xs = [0, c * len];
+      const ys = [0, s * len];
+      const r = 26;
+      const x0 = Math.min(b.x + xs[0], b.x + xs[1]) - r;
+      const y0 = Math.min(b.y + ys[0], b.y + ys[1]) - r;
+      return {
+        x: x0,
+        y: y0,
+        w: Math.max(b.x + xs[0], b.x + xs[1]) - x0 + r,
+        h: Math.max(b.y + ys[0], b.y + ys[1]) - y0 + r
+      };
     }
   },
 

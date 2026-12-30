@@ -51,6 +51,13 @@ import {
 import { makeBlockTextures } from '../blockart.js';
 import { BlockView } from '../blockview.js';
 import { sfxFields, sfxWaves, getSfx, ensureSfx, playSynth, unlockAudio } from '../sfx.js';
+import {
+  MISSION_KINDS,
+  MAX_MISSIONS,
+  normalizeMissions,
+  missionLabel,
+  nextMissionKind
+} from '../missions.js';
 
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const BAR_H = 50;
@@ -65,6 +72,7 @@ export class MakerScene extends Phaser.Scene {
   init() {
     this.layout = getDraft() || loadActiveLayout();
     if (!Array.isArray(this.layout.customBlocks)) this.layout.customBlocks = [];
+    this.layout.missions = normalizeMissions(this.layout.missions);
     if (typeof this.layout.angle !== 'number') this.layout.angle = TABLE_ANGLE.default;
     this.undoStack = [];
     this.selected = null; // index into layout.blocks
@@ -84,6 +92,7 @@ export class MakerScene extends Phaser.Scene {
     this.colorsOpen = false;
     this.colorOpen = false;
     this.colorPick = null;
+    this.missionsOpen = false;
   }
 
   create() {
@@ -98,7 +107,7 @@ export class MakerScene extends Phaser.Scene {
       this,
       [
         'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'rotate-ccw', 'grid-3x3',
-        'image-up', 'image-off', 'download', 'palette', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
+        'image-up', 'image-off', 'download', 'palette', 'flag', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
       ],
       96,
       '#ffffff'
@@ -118,6 +127,7 @@ export class MakerScene extends Phaser.Scene {
     this.buildAnglePanel();
     this.buildColorsPanel();
     this.buildColorPicker();
+    this.buildMissionsPanel();
     this.buildToast();
 
     this.setupInput();
@@ -210,6 +220,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnRotate = mk('rotate-cw', () => this.toggleOrientation());
     this.btnAngle = mk('gauge', () => this.openAnglePanel());
     this.btnColors = mk('palette', () => this.openColorsPanel());
+    this.btnMissions = mk('flag', () => this.openMissionsPanel());
     this.btnTables = mk('layout-grid', () => this.openTables());
 
     this.stripGfx = this.add.graphics().setDepth(D - 2);
@@ -772,7 +783,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openAnglePanel() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
     this.drag = null;
     this.angleOpen = true;
     this.angleRoot.setVisible(true);
@@ -1064,7 +1075,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openColorsPanel() {
-    if (this.creator || this.angleOpen || this.colorOpen || this.colorsOpen) return;
+    if (this.creator || this.angleOpen || this.colorOpen || this.colorsOpen || this.missionsOpen) return;
     this.drag = null;
     this.colorsOpen = true;
     this.colorsRoot.setVisible(true);
@@ -1277,6 +1288,207 @@ export class MakerScene extends Phaser.Scene {
     if (cb) cb(color);
   }
 
+  // ---------- missions (goals that award the jackpot) ----------
+
+  missionsList() {
+    this.layout.missions = normalizeMissions(this.layout.missions);
+    return this.layout.missions;
+  }
+
+  buildMissionsPanel() {
+    const D = 520;
+    this.missionsBlocker = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive().setDepth(D - 1);
+    this.missionsBlocker.input.enabled = false;
+    this.missionsRoot = this.add.container(0, 0).setDepth(D).setVisible(false);
+    this.missionsBg = this.add.graphics();
+    this.missionsGfx = this.add.graphics();
+    this.missionsTitle = this.add
+      .text(0, 0, 'MISSIONS', { fontFamily: SANS, fontSize: '13px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.missionsHint = this.add
+      .text(0, 0, 'FINISH EVERY MISSION TO WIN THE JACKPOT', {
+        fontFamily: SANS,
+        fontSize: '9px',
+        fontStyle: '800',
+        color: '#8fa2ff'
+      })
+      .setOrigin(0, 0.5);
+    this.missionsRowsRoot = this.add.container(0, 0);
+    this.missionsAddZone = this.add.zone(0, 0, 10, 34).setInteractive({ useHandCursor: true });
+    this.missionsAddZone.on('pointerup', () => this.addMission());
+    this.missionsAddText = this.add
+      .text(0, 0, '+ ADD MISSION', { fontFamily: SANS, fontSize: '12px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0.5);
+    this.missionsClose = makeChipButton(this, {
+      icon: 'x',
+      size: 34,
+      depth: D + 1,
+      onTap: () => this.closeMissionsPanel()
+    });
+    this.missionsRoot.add([
+      this.missionsBg,
+      this.missionsGfx,
+      this.missionsTitle,
+      this.missionsHint,
+      this.missionsRowsRoot,
+      this.missionsAddZone,
+      this.missionsAddText,
+      this.missionsClose.container
+    ]);
+  }
+
+  openMissionsPanel() {
+    if (this.creator || this.angleOpen || this.colorOpen || this.colorsOpen || this.missionsOpen) return;
+    this.drag = null;
+    this.missionsOpen = true;
+    this.missionsRoot.setVisible(true);
+    this.missionsBlocker.input.enabled = true;
+    this.refreshMissionsPanel();
+    haptic('tick');
+  }
+
+  closeMissionsPanel() {
+    if (!this.missionsOpen) return;
+    this.missionsOpen = false;
+    this.missionsRoot.setVisible(false);
+    this.missionsBlocker.input.enabled = false;
+  }
+
+  addMission() {
+    const list = this.missionsList();
+    if (list.length >= MAX_MISSIONS) {
+      this.toastMsg('Missions are full');
+      return;
+    }
+    this.pushUndo();
+    list.push({ kind: 'bumper', count: 5 });
+    this.refreshMissionsPanel();
+    haptic('tick');
+  }
+
+  cycleMissionKind(i) {
+    const list = this.missionsList();
+    const m = list[i];
+    if (!m) return;
+    this.pushUndo();
+    m.kind = nextMissionKind(m.kind, 1);
+    this.refreshMissionsPanel();
+    haptic('tick');
+  }
+
+  stepMissionCount(i, dir) {
+    const list = this.missionsList();
+    const m = list[i];
+    if (!m) return;
+    const next = Math.max(1, Math.min(99, (m.count || 1) + dir * 5));
+    if (next === m.count) return;
+    this.pushUndo();
+    m.count = next;
+    this.refreshMissionsPanel();
+    haptic('tick');
+  }
+
+  removeMission(i) {
+    const list = this.missionsList();
+    if (!list[i]) return;
+    this.pushUndo();
+    list.splice(i, 1);
+    this.refreshMissionsPanel();
+    haptic('tick');
+  }
+
+  refreshMissionsPanel() {
+    if (!this.missionsOpen || !this.lay) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    const list = this.missionsList();
+    const rowH = 40;
+    const pw = Math.min(430, w - 16);
+    const ph = Math.min(78 + Math.max(1, list.length) * rowH + 60, h - 16);
+    const px = w / 2 - pw / 2;
+    const py = h / 2 - ph / 2;
+    this.missionsBlocker.setSize(w, h);
+    if (this.missionsBlocker.input && this.missionsBlocker.input.hitArea) {
+      this.missionsBlocker.input.hitArea.setSize(w, h);
+    }
+    const g = this.missionsBg;
+    g.clear();
+    g.fillStyle(0x04051a, 0.72);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 6, pw, ph, 16);
+    g.fillStyle(0x0d0f2e, 0.98);
+    g.fillRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(2, 0x9a6bff, 0.9);
+    g.strokeRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(1, 0x2ee6ff, 0.35);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+    this.missionsTitle.setPosition(px + 16, py + 24);
+    const bs = 32;
+    this.missionsClose.setSize(bs).setPos(px + pw - 14 - bs / 2, py + 24);
+    this.missionsHint.setPosition(px + 16, py + 48);
+
+    this.missionsRowsRoot.removeAll(true);
+    const sg = this.missionsGfx;
+    sg.clear();
+    const rowTop = py + 64;
+    if (!list.length) {
+      const empty = this.add
+        .text(px + pw / 2, rowTop + 24, 'NO MISSIONS YET\nTAP + ADD MISSION TO CREATE ONE', {
+          fontFamily: SANS,
+          fontSize: '10px',
+          fontStyle: '800',
+          color: '#8fa2ff',
+          align: 'center',
+          lineSpacing: 4
+        })
+        .setOrigin(0.5);
+      this.missionsRowsRoot.add(empty);
+    }
+    const labelStyle = { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#dfe4ff' };
+    list.forEach((m, i) => {
+      const cy = rowTop + i * rowH + rowH / 2;
+      sg.fillStyle(0x080a26, 0.92);
+      sg.fillRoundedRect(px + 12, cy - 16, pw - 24, 32, 10);
+      sg.lineStyle(1.2, 0x3d4388, 0.9);
+      sg.strokeRoundedRect(px + 12, cy - 16, pw - 24, 32, 10);
+      const kind = this.add.text(px + 22, cy, missionLabel(m), labelStyle).setOrigin(0, 0.5);
+      const kindZone = this.add
+        .zone(px + 12 + (pw - 190) / 2, cy, Math.max(40, pw - 190), 32)
+        .setInteractive({ useHandCursor: true });
+      kindZone.on('pointerup', () => this.cycleMissionKind(i));
+      const count = this.add
+        .text(px + pw - 146, cy, `x${m.count}`, {
+          fontFamily: SANS,
+          fontSize: '12px',
+          fontStyle: '900',
+          color: '#ffb31f'
+        })
+        .setOrigin(0.5);
+      const minus = makeChipButton(this, { icon: 'minus', size: 26, depth: 522, onTap: () => this.stepMissionCount(i, -1) });
+      minus.setSize(26).setPos(px + pw - 120, cy);
+      const plus = makeChipButton(this, { icon: 'plus', size: 26, depth: 522, onTap: () => this.stepMissionCount(i, 1) });
+      plus.setSize(26).setPos(px + pw - 88, cy);
+      const del = makeChipButton(this, { icon: 'trash-2', size: 26, depth: 522, onTap: () => this.removeMission(i) });
+      del.setSize(26).setPos(px + pw - 46, cy);
+      this.missionsRowsRoot.add([kind, kindZone, count, minus.container, plus.container, del.container]);
+    });
+    const addY = py + ph - 34;
+    const aw = pw - 36;
+    const ax = w / 2;
+    sg.fillStyle(0x03041a, 0.85);
+    sg.fillRoundedRect(ax - aw / 2, addY - 13, aw, 32, 16);
+    sg.fillStyle(0x141a44, 0.95);
+    sg.fillRoundedRect(ax - aw / 2, addY - 17, aw, 32, 16);
+    sg.lineStyle(2, 0x2ee6ff, 0.9);
+    sg.strokeRoundedRect(ax - aw / 2, addY - 17, aw, 32, 16);
+    this.missionsAddZone.setPosition(ax, addY - 1).setSize(aw, 34);
+    if (this.missionsAddZone.input && this.missionsAddZone.input.hitArea) {
+      this.missionsAddZone.input.hitArea.setSize(aw, 34);
+    }
+    this.missionsAddText.setPosition(ax, addY - 1).setText(list.length >= MAX_MISSIONS ? 'MISSIONS FULL' : '+ ADD MISSION');
+  }
+
   // ---------- layout ----------
 
   onResize(gameSize) {
@@ -1312,6 +1524,7 @@ export class MakerScene extends Phaser.Scene {
     if (this.angleOpen) this.refreshAnglePanel();
     if (this.colorsOpen) this.refreshColorsPanel();
     if (this.colorOpen) this.refreshColorPicker();
+    if (this.missionsOpen) this.refreshMissionsPanel();
   }
 
   layoutBars(lay, area, strip) {
@@ -1336,13 +1549,15 @@ export class MakerScene extends Phaser.Scene {
 
     const btns = [
       this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear, this.btnExport,
-      this.btnSave, this.btnRotate, this.btnAngle, this.btnColors, this.btnTables, this.btnPlay
+      this.btnSave, this.btnRotate, this.btnAngle, this.btnColors, this.btnMissions, this.btnTables, this.btnPlay
     ];
-    const pad = 8;
-    const bw = Math.min(42, (w - pad * 2) / btns.length - pad);
-    const gap = btns.length > 1 ? (w - pad * 2 - bw * btns.length) / (btns.length - 1) : 0;
+    const pad = 6;
+    const gap = 4;
+    const bw = Math.min(40, (w - pad * 2 - gap * (btns.length - 1)) / btns.length);
+    const totalW = bw * btns.length + gap * (btns.length - 1);
+    const startX = (w - totalW) / 2;
     const cyTop = barTop + BAR_H / 2 - 1;
-    btns.forEach((b, i) => b.setSize(bw).setPos(pad + bw / 2 + i * (bw + gap), cyTop));
+    btns.forEach((b, i) => b.setSize(bw).setPos(startX + bw / 2 + i * (bw + gap), cyTop));
 
     // bottom strip with the block palette
     const sy = h - strip;
@@ -1745,24 +1960,24 @@ export class MakerScene extends Phaser.Scene {
     const kb = this.input.keyboard;
     kb.on('keydown-R', () => this.rotateSelected());
     kb.on('keydown-C', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.duplicateSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.duplicateSelected();
     });
     kb.on('keydown-DELETE', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.deleteSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.deleteSelected();
     });
     kb.on('keydown-BACKSPACE', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.deleteSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.deleteSelected();
     });
     kb.on('keydown-G', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.toggleSnap();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.toggleSnap();
     });
     kb.on('keydown-T', () => this.toggleOrientation());
     kb.on('keydown-A', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.openAnglePanel();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.openAnglePanel();
     });
     kb.on('keydown-L', () => this.openTables());
     kb.on('keydown-ENTER', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.playTable();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.playTable();
     });
     kb.on('keydown-ESC', () => {
       if (this.colorOpen) {
@@ -1771,6 +1986,10 @@ export class MakerScene extends Phaser.Scene {
       }
       if (this.colorsOpen) {
         this.closeColorsPanel();
+        return;
+      }
+      if (this.missionsOpen) {
+        this.closeMissionsPanel();
         return;
       }
       if (this.angleOpen) {
@@ -1791,7 +2010,7 @@ export class MakerScene extends Phaser.Scene {
     });
     kb.on('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.undo();
+        if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.undo();
       }
     });
   }
@@ -1811,7 +2030,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   toggleOrientation() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
     const horizontal = !!(this.lay && this.lay.landscape);
     setOrientation(horizontal ? 'v' : 'h');
     this.onResize(this.scale.gameSize);
@@ -1839,7 +2058,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   onPointerDown(pointer) {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
     if (!this.inTable(pt)) return;
 
@@ -1984,7 +2203,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   rotateSelected() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
     const b = this.selectedBlock();
     if (!b) {
       this.toastMsg('Select a block first');
@@ -2060,7 +2279,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openTables() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
     setDraft(this.layout);
     haptic('tick');
     this.scene.start('Tables');

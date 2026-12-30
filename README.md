@@ -1,6 +1,6 @@
 # Pinball Maker
 
-Version 0.5.1
+Version 0.6.0
 
 A neon HD pinball game and table builder. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots and drain — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG background photo before previewing your table instantly.
 
@@ -15,6 +15,9 @@ Everything runs client-side with no build step: plain HTML, CSS, ES modules and 
 - **Ball selector** — eight pinballs with their own HD looks and physics: steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow.
 - **Table angle** — set the incline from 3° to 10°; gravity and speeds scale so each angle plays differently, and the table tilts visibly in 3D-styled HD art.
 - **Game speed** — choose a speed from 1 to 5, slow to very fast, on the start screen.
+- **Music** — fifteen original synthesized tunes ranging from happy hardcore through hard dance, punk, rock and metal to thrash, each a long evolving arrangement; pick and switch them in the audio panel.
+- **Magnet crane** — a swinging crane with a magnet that lifts the ball, carries it across and drops it, plus big, mini and star drop targets.
+- **Missions** — set up to five hit-count missions per table in the Maker; finishing them all awards the jackpot.
 - **Sound effects** — every block, flipper, plunger, drain, bonus and game over is synthesized with Web Audio, with editable pitch, waveform, decay, sweep and noise per block plus master volume and mute.
 - **256-colour palette** — every block, custom block and table colour (left/right flippers, plunger, table outline and the dot-matrix scoreboard) can be picked from a 256-swatch colour grid.
 - **Table Maker** — a full block library with loop rails, uphill left/right loop ramps and left/right loop blocks, custom block creator, ramp builder, drag to place and move with grid snapping, duplicate, delete, undo, clear, Save and Play (instant live preview).

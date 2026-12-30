@@ -36,6 +36,9 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 **Features**
 - Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain (a resting flipper nudges a ball off so it never balances on top)
 - Game speed selector from 1 (slow) to 5 (very fast) on the start screen
+- Fifteen original synthesized music tracks, from happy hardcore to thrash metal, selectable in the audio panel
+- Swinging magnet crane that lifts, carries and drops the ball, plus big, mini and star drop targets
+- Creator-made missions (up to five per table) that award the jackpot when all are complete
 - HD neon 3D-styled art rendered in code, no external assets required
 - Neon bloom, reflections, particle sparks, chase light shows and screen shake
 - Full built-in block library with editable settings

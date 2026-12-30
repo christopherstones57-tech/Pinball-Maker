@@ -11,6 +11,7 @@ import {
   railsPath,
   uphillPath,
   UPHILL_WIDTH,
+  UPHILL_OPENING,
   TARGET_HALF_H,
   TARGET_HALF_W
 } from './blocks.js';
@@ -149,17 +150,71 @@ export function makeSlingTexture(scene, s) {
 
 // --- drop targets ----------------------------------------------------------
 
-export function makeTargetTexture(scene, down, color = 0xffb31f) {
-  const key = `blk-target-${color}-${down ? 'd' : 'u'}`;
-  const w = TARGET_HALF_W * 2 + 16;
-  const h = TARGET_HALF_H * 2 + 18;
+export function makeTargetTexture(scene, down, color = 0xffb31f, halfW = TARGET_HALF_W, style = 'bar') {
+  const tw = Math.max(8, halfW * 2);
+  const star = style === 'star';
+  const key = star ? `blk-target-star-${color}-${down ? 'd' : 'u'}` : `blk-target-${color}-${tw}-${down ? 'd' : 'u'}`;
+  const w = tw + 16;
+  const h = star ? 54 : TARGET_HALF_H * 2 + 18;
   const col = hex(color);
   const hot = hex(lighten(color, 0.65));
 
   bake(scene, key, w, h, (ctx) => {
+    if (star) {
+      const cx = w / 2;
+      const cy = down ? 30 : 26;
+      ctx.fillStyle = 'rgba(6,8,28,0.9)';
+      ctx.beginPath();
+      ctx.ellipse(cx, 36, tw * 0.55, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const pathStar = () => {
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const r = k % 2 === 0 ? 19 : 8.5;
+          const a = -Math.PI / 2 + (k * Math.PI) / 5;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      };
+      if (down) {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        ctx.fillStyle = '#161a3a';
+        pathStar();
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+      ctx.save();
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 12;
+      const face = ctx.createLinearGradient(cx, cy - 18, cx, cy + 18);
+      face.addColorStop(0, hot);
+      face.addColorStop(0.5, col);
+      face.addColorStop(1, '#1b1a34');
+      ctx.fillStyle = face;
+      pathStar();
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 1.2;
+      pathStar();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
     const x = 8;
     const y = down ? 12 : 6;
-    const tw = TARGET_HALF_W * 2;
     const th = TARGET_HALF_H * 2;
 
     // recessed socket the target sits in
@@ -870,10 +925,10 @@ export function makeUphillTexture(scene, b) {
   const pad = 22;
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
-  const minX = Math.min(...xs) - pad;
-  const minY = Math.min(...ys) - pad;
-  const w = Math.max(8, Math.max(...xs) - minX + pad);
-  const h = Math.max(8, Math.max(...ys) - minY + pad);
+  const minX = Math.min(...xs, -16) - pad;
+  const minY = Math.min(...ys, -UPHILL_OPENING - 6) - pad;
+  const w = Math.max(8, Math.max(...xs, 46) - minX + pad);
+  const h = Math.max(8, Math.max(...ys, UPHILL_OPENING + 6) - minY + pad);
   const loc = (x, y) => ({ x: x - minX, y: y - minY });
   const a = loc(0, 0);
   const e = loc(len, 0);
@@ -917,6 +972,31 @@ export function makeUphillTexture(scene, b) {
     }
     neonLine(ctx, [{ x: a.x, y: a.y - width / 2 }, { x: e.x, y: e.y - width / 2 }], col, 2.6);
     neonLine(ctx, [{ x: a.x, y: a.y + width / 2 }, { x: e.x, y: e.y + width / 2 }], col, 2.6);
+
+    // wide open funnel mouth so the ramp is easy to aim at
+    const mouthPts = [];
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8;
+      const mx = a.x - 12 + (46 + 12) * t;
+      const my = a.y - width / 2 - (UPHILL_OPENING - width / 2) * Math.pow(1 - t, 1.7);
+      mouthPts.push({ x: mx, y: my });
+    }
+    const mouthPts2 = mouthPts.map((p) => ({ x: p.x, y: a.y * 2 - p.y }));
+    ctx.fillStyle = 'rgba(10,8,34,0.55)';
+    ctx.beginPath();
+    ctx.moveTo(mouthPts[0].x, mouthPts[0].y);
+    for (const p of mouthPts) ctx.lineTo(p.x, p.y);
+    for (let k = mouthPts2.length - 1; k >= 0; k--) ctx.lineTo(mouthPts2[k].x, mouthPts2[k].y);
+    ctx.closePath();
+    ctx.fill();
+    neonLine(ctx, mouthPts, col, 2.4);
+    neonLine(ctx, mouthPts2, col, 2.4);
+    for (const sgn of [-1, 1]) {
+      ctx.fillStyle = hot;
+      ctx.beginPath();
+      ctx.arc(a.x - 12, a.y + sgn * UPHILL_OPENING, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // loop track with twin rails
     ctx.strokeStyle = 'rgba(10,8,34,0.9)';
@@ -976,6 +1056,118 @@ export function makeUphillTexture(scene, b) {
   return { key, w, h, ox: -minX / w, oy: -minY / h };
 }
 
+// --- magnet crane -----------------------------------------------------------
+
+export function makeCraneTextures(scene, b) {
+  const len = b.len ?? 120;
+  const color = typeof b.color === 'number' ? b.color : 0xffb31f;
+  const col = hex(color);
+  const hot = hex(lighten(color, 0.55));
+  const baseKey = `blk-crane-base-${color}`;
+  const armKey = `blk-crane-arm-${color}-${len}`;
+  const bs = 64;
+
+  bake(scene, baseKey, bs, bs, (ctx) => {
+    const cx = bs / 2;
+    const cy = bs / 2;
+    // pedestal
+    ctx.fillStyle = 'rgba(8,10,36,0.95)';
+    roundRectPath(ctx, cx - 22, cy + 4, 44, 16, 6);
+    ctx.fill();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.4;
+    roundRectPath(ctx, cx - 22, cy + 4, 44, 16, 6);
+    ctx.stroke();
+    // warning stripes
+    ctx.strokeStyle = hot;
+    ctx.lineWidth = 2;
+    for (let k = -1; k <= 1; k++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + k * 12 - 6, cy + 16);
+      ctx.lineTo(cx + k * 12 + 4, cy + 6);
+      ctx.stroke();
+    }
+    // pivot hub
+    ctx.save();
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#12142f';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = hot;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = hot;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  const pad = 16;
+  const aw = len + pad * 2;
+  const ah = 46;
+  bake(scene, armKey, aw, ah, (ctx) => {
+    const y = ah / 2;
+    const x0 = pad;
+    const x1 = pad + len;
+    // arm beam with truss braces
+    ctx.strokeStyle = 'rgba(8,10,36,0.95)';
+    ctx.lineWidth = 15;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x1, y);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 1.6;
+    for (let x = x0 + 12; x < x1 - 8; x += 16) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 5);
+      ctx.lineTo(x + 8, y + 5);
+      ctx.stroke();
+    }
+    neonLine(ctx, [{ x: x0, y: y - 6 }, { x: x1, y: y - 6 }], col, 2.4);
+    neonLine(ctx, [{ x: x0, y: y + 6 }, { x: x1, y: y + 6 }], col, 2.4);
+    // magnet head
+    ctx.save();
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#12142f';
+    ctx.beginPath();
+    ctx.arc(x1, y, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(x1, y, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = hot;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x1, y, 8, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x1, y, 8, Math.PI + 0.2, Math.PI * 2 - 0.2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.arc(x1, y, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  return { baseKey, armKey, armW: aw, armH: ah, armOx: pad / aw, armOy: 0.5 };
+}
+
 // Warm every texture a layout needs, so scene building never waits on art.
 export function makeBlockTextures(scene, blocks) {
   makeSpinnerTextures(scene);
@@ -986,9 +1178,13 @@ export function makeBlockTextures(scene, blocks) {
     if (!type) continue;
     if (b.type === 'custom') makeCustomTextures(scene, b);
     else if (b.type === 'sling') makeSlingTexture(scene, b);
-    else if (b.type === 'targets') {
-      makeTargetTexture(scene, false, b.color ?? 0xffb31f);
-      makeTargetTexture(scene, true, b.color ?? 0xffb31f);
+    else if (b.type === 'targets' || b.type === 'targetsMini' || b.type === 'targetSingle') {
+      const halfW = b.type === 'targetSingle' ? Math.max(24, Math.min(64, b.width ?? 44)) / 2 : b.type === 'targetsMini' ? 7 : TARGET_HALF_W;
+      makeTargetTexture(scene, false, b.color ?? 0xffb31f, halfW, 'bar');
+      makeTargetTexture(scene, true, b.color ?? 0xffb31f, halfW, 'bar');
+    } else if (b.type === 'targetStar') {
+      makeTargetTexture(scene, false, b.color ?? 0xffe066, 15, 'star');
+      makeTargetTexture(scene, true, b.color ?? 0xffe066, 15, 'star');
     } else if (b.type === 'spinner') makeSpinnerTextures(scene, b.color ?? 0x4dffb8);
     else if (b.type === 'rollover') {
       makeRolloverTexture(scene, b.color, false);
@@ -997,6 +1193,7 @@ export function makeBlockTextures(scene, blocks) {
     else if (b.type === 'ramp') makeRampTexture(scene, b);
     else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') makeRailsTexture(scene, b);
     else if (b.type === 'uphillL' || b.type === 'uphillR') makeUphillTexture(scene, b);
+    else if (b.type === 'crane') makeCraneTextures(scene, b);
     else if (b.type === 'wall') makeWallTexture(scene, b);
     else if (b.type === 'light') makeLightTexture(scene, b);
   }

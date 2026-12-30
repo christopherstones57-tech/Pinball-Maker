@@ -14,6 +14,8 @@ import {
   customSize,
   uphillPath,
   UPHILL_WIDTH,
+  UPHILL_OPENING,
+  targetSpec,
   SPINNER_RADIUS,
   ROLLOVER_A,
   ROLLOVER_B,
@@ -67,6 +69,7 @@ export class PinballSim {
     this.onBlockHit = null;
     this.onLightHit = null;
     this.onRampLoop = null;
+    this.onCraneRelease = null;
 
     // Solid segments: fixed walls plus slingshots, wall blocks and guides.
     this.segments = WALL_SEGMENTS.map((s) => ({ ...s }));
@@ -102,6 +105,15 @@ export class PinballSim {
     });
     this.ride = null;
 
+    // Magnet cranes: idle until the ball reaches the magnet tip, then the arm
+    // swings it across and drops it.
+    this.cranes = [];
+    this.blocks.forEach((b, i) => {
+      if (b.type !== 'crane') return;
+      this.cranes.push({ i, b, state: 'idle', t: 0, angle: b.rot ?? Math.PI / 2, cooldown: 0 });
+    });
+    this.craneRide = null;
+
     // Per-block runtime state.
     this.rt = this.blocks.map((b) => {
       const rt = { flash: 0 };
@@ -113,16 +125,33 @@ export class PinballSim {
         rt.lit = false;
         rt.litUntil = 0;
         rt.inside = false;
-      } else if (shape === 'targets' || shape === 'target') {
-        const halfW = shape === 'target' ? customSize(b) / 2 : TARGET_HALF_W;
-        const offsets = shape === 'target' ? [0] : targetOffsets(b);
-        rt.targets = offsets.map((off) => {
+      } else if (
+        shape === 'targets' ||
+        shape === 'target' ||
+        shape === 'targetSingle' ||
+        shape === 'targetStar' ||
+        shape === 'targetsMini'
+      ) {
+        const spec = targetSpec(b);
+        rt.targets = spec.offsets.map((off) => {
           const [p, q] = localToWorld(b, [
-            { x: off - halfW, y: 0 },
-            { x: off + halfW, y: 0 }
+            { x: off - spec.halfW, y: 0 },
+            { x: off + spec.halfW, y: 0 }
           ]);
-          return { x1: p.x, y1: p.y, x2: q.x, y2: q.y, up: true, downUntil: 0, flash: 0 };
+          return {
+            x1: p.x,
+            y1: p.y,
+            x2: q.x,
+            y2: q.y,
+            halfH: spec.halfH,
+            up: true,
+            downUntil: 0,
+            flash: 0
+          };
         });
+      } else if (b.type === 'crane') {
+        rt.armT = 0;
+        rt.craneActive = 0;
       }
       return rt;
     });
@@ -186,6 +215,18 @@ export class PinballSim {
     this.flippers.L.stuck = 0;
     this.flippers.R.stuck = 0;
     this.ride = null;
+    this.craneRide = null;
+    for (const cr of this.cranes) {
+      cr.state = 'idle';
+      cr.t = 0;
+      cr.angle = cr.b.rot ?? Math.PI / 2;
+      cr.cooldown = 0;
+      const rtc = this.rt[cr.i];
+      if (rtc) {
+        rtc.armT = 0;
+        rtc.craneActive = 0;
+      }
+    }
     for (const rt of this.rt) {
       rt.flash = 0;
       if (rt.targets) {
@@ -284,6 +325,7 @@ export class PinballSim {
 
   step(dt) {
     this.stepFlippers(dt);
+    this.updateCranes(dt);
 
     const b = this.ball;
     if (!b.active) return;
@@ -292,6 +334,7 @@ export class PinballSim {
       this.updateRide(dt);
       return;
     }
+    if (this.craneRide) return;
 
     b.inLane = b.x > TABLE.lane.x0 - 2 && b.y > TABLE.lane.top - 10;
 
@@ -328,6 +371,7 @@ export class PinballSim {
     b.y += b.vy * dt;
 
     if (this.checkUphillCapture(b)) return;
+    if (this.checkCraneGrab(b)) return;
     this.collideWalls(b);
     this.collideTargets(b);
     this.collideBumpers(b);
@@ -355,7 +399,7 @@ export class PinballSim {
     }
   }
 
-  // Catch the ball as it rolls into an uphill ramp's mouth, heading up the ramp.
+  // Catch the ball as it rolls into an uphill ramp's wide mouth, heading up.
   checkUphillCapture(b) {
     if (this.ride) return false;
     for (const tr of this.uphill) {
@@ -366,15 +410,16 @@ export class PinballSim {
       const dy = b.y - blk.y;
       const lx = dx * c + dy * s;
       const ly = -dx * s + dy * c;
-      const mouth = UPHILL_WIDTH / 2 + 4;
-      if (lx < -10 || lx > 36 || Math.abs(ly) > mouth) continue;
+      const half = lx <= 44 ? UPHILL_OPENING : UPHILL_WIDTH / 2 + 6;
+      if (lx < -18 || lx > 90 || Math.abs(ly) > half) continue;
       const vAlong = b.vx * c + b.vy * s;
-      if (vAlong < 12) continue;
+      if (vAlong < 8) continue;
       const raw = Math.max(420, Math.min(820, 360 + vAlong * 0.55));
       const speed = Math.max(280, raw * this.angleSpeed);
       this.ride = {
         tr,
-        s: Math.max(0, Math.min(lx, 32)),
+        s: Math.max(0, Math.min(lx, 44)),
+        side: ly,
         speed,
         loopsDone: 0
       };
@@ -383,6 +428,96 @@ export class PinballSim {
       return true;
     }
     return false;
+  }
+
+  // Magnet crane: grab the ball when it reaches the ready magnet head.
+  checkCraneGrab(b) {
+    if (this.craneRide) return false;
+    for (const cr of this.cranes) {
+      if (cr.state !== 'idle' || cr.cooldown > 0) continue;
+      const blk = cr.b;
+      const rest = blk.rot ?? Math.PI / 2;
+      const len = blk.len ?? 120;
+      const tx = blk.x + Math.cos(rest) * len;
+      const ty = blk.y + Math.sin(rest) * len;
+      if (Math.hypot(b.x - tx, b.y - ty) > 30 + BALL_R) continue;
+      this.craneRide = { crane: cr, t: 0 };
+      cr.state = 'swing';
+      cr.t = 0;
+      b.inLane = false;
+      b.x = tx;
+      b.y = ty;
+      b.vx = 0;
+      b.vy = 0;
+      return true;
+    }
+    return false;
+  }
+
+  updateCranes(dt) {
+    for (const cr of this.cranes) {
+      const rtc = this.rt[cr.i];
+      if (cr.cooldown > 0) cr.cooldown = Math.max(0, cr.cooldown - dt);
+      if (cr.state === 'return') {
+        cr.t += dt / 1.4;
+        const p = Math.min(1, cr.t);
+        const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        const rest = cr.b.rot ?? Math.PI / 2;
+        const swing = cr.b.swing ?? (140 * Math.PI) / 180;
+        cr.angle = rest + swing * (1 - e);
+        if (rtc) {
+          rtc.armT = 1 - e;
+          rtc.craneActive = 0;
+        }
+        if (p >= 1) {
+          cr.state = 'idle';
+          cr.angle = rest;
+          cr.cooldown = 0.25;
+          if (rtc) rtc.armT = 0;
+        }
+      } else if (cr.state === 'idle') {
+        cr.angle = cr.b.rot ?? Math.PI / 2;
+        if (rtc) {
+          rtc.armT = 0;
+          rtc.craneActive = 0;
+        }
+      }
+    }
+    const ride = this.craneRide;
+    if (!ride) return;
+    const cr = ride.crane;
+    const blk = cr.b;
+    const rest = blk.rot ?? Math.PI / 2;
+    const swing = blk.swing ?? (140 * Math.PI) / 180;
+    const len = blk.len ?? 120;
+    ride.t += dt / 1.15;
+    const p = Math.min(1, ride.t);
+    const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    const angle = rest + swing * e;
+    cr.angle = angle;
+    const rtc = this.rt[cr.i];
+    if (rtc) {
+      rtc.armT = e;
+      rtc.craneActive = 1;
+    }
+    const b = this.ball;
+    b.x = blk.x + Math.cos(angle) * len;
+    b.y = blk.y + Math.sin(angle) * len;
+    const deriv = p < 0.5 ? 4 * p : 4 * (1 - p);
+    const vAng = (swing * deriv) / 1.15;
+    b.vx = -Math.sin(angle) * vAng * len;
+    b.vy = Math.cos(angle) * vAng * len;
+    if (p >= 1) {
+      const dir = swing >= 0 ? 1 : -1;
+      const speed = 470 * this.angleSpeed;
+      b.vx = -Math.sin(angle) * dir * speed;
+      b.vy = Math.cos(angle) * dir * speed - 80;
+      cr.state = 'return';
+      cr.t = 0;
+      if (rtc) rtc.flash = 1;
+      this.craneRide = null;
+      if (this.onCraneRelease) this.onCraneRelease(cr.i);
+    }
   }
 
   setRidePos(ride) {
@@ -396,14 +531,17 @@ export class PinballSim {
     const q = pts[Math.min(pts.length - 1, i + 1)];
     const segLen = cum[i + 1] - cum[i] || 1;
     const t = Math.max(0, Math.min(1, (s - cum[i]) / segLen));
-    const b = this.ball;
-    b.x = a.x + (q.x - a.x) * t;
-    b.y = a.y + (q.y - a.y) * t;
     const dx = q.x - a.x;
     const dy = q.y - a.y;
     const l = Math.hypot(dx, dy) || 1;
-    b.vx = (dx / l) * ride.speed;
-    b.vy = (dy / l) * ride.speed;
+    const tx = dx / l;
+    const ty = dy / l;
+    const side = ride.side || 0;
+    const b = this.ball;
+    b.x = a.x + dx * t - ty * side;
+    b.y = a.y + dy * t + tx * side;
+    b.vx = tx * ride.speed;
+    b.vy = ty * ride.speed;
   }
 
   updateRide(dt) {
@@ -413,6 +551,7 @@ export class PinballSim {
       // climbing the ramp costs a little speed
       ride.speed = Math.max(300 * Math.max(0.75, this.angleSpeed), ride.speed - 150 * this.angleScale * dt);
     }
+    ride.side = (ride.side || 0) * Math.exp(-dt * 9);
     ride.s += ride.speed * dt;
     while (ride.loopsDone < tr.loops && ride.s >= tr.rampLen + tr.loopLen * (ride.loopsDone + 1)) {
       ride.loopsDone += 1;
@@ -422,6 +561,7 @@ export class PinballSim {
     }
     if (ride.s >= tr.total) {
       ride.s = tr.total;
+      ride.side = 0;
       this.setRidePos(ride);
       this.ball.vx *= 0.9;
       this.ball.vy *= 0.9;
@@ -565,7 +705,13 @@ export class PinballSim {
   collideTargets(b) {
     this.blocks.forEach((blk, i) => {
       const isCustom = blk.type === 'custom' && blk.shape === 'target';
-      if (blk.type !== 'targets' && !isCustom) return;
+      const isTarget =
+        blk.type === 'targets' ||
+        blk.type === 'targetSingle' ||
+        blk.type === 'targetStar' ||
+        blk.type === 'targetsMini' ||
+        isCustom;
+      if (!isTarget) return;
       const rt = this.rt[i];
       const e = (isCustom ? blk.bounce ?? 0.35 : 0.35) * this.bounceMul;
       for (const t of rt.targets) {
@@ -574,7 +720,7 @@ export class PinballSim {
         const dx = b.x - cp.x;
         const dy = b.y - cp.y;
         const d = Math.hypot(dx, dy);
-        const minD = BALL_R + TARGET_HALF_H;
+        const minD = BALL_R + (t.halfH ?? TARGET_HALF_H);
         if (d >= minD || d < 1e-6) continue;
 
         const nx = dx / d;
