@@ -1806,27 +1806,27 @@ export class MakerScene extends Phaser.Scene {
     const cols = sideW >= 150 ? 4 : 3;
     const size = Math.min(34, Math.floor((sideW - spad * 2 - chipGap * (cols - 1)) / cols));
     const gridW = size * cols + chipGap * (cols - 1);
-    const startX = (sideW - gridW) / 2 + size / 2;
-    const startY = sy + 14 + size / 2;
+    const gridX0 = (sideW - gridW) / 2 + size / 2;
+    const gridY0 = sy + 14 + size / 2;
     const cell = size + chipGap;
     BUILTIN_KINDS.forEach((kind, i) => {
-      this.chips[kind].setSize(size).setPos(startX + (i % cols) * cell, startY + Math.floor(i / cols) * cell);
+      this.chips[kind].setSize(size).setPos(gridX0 + (i % cols) * cell, gridY0 + Math.floor(i / cols) * cell);
     });
     const baseIdx = BUILTIN_KINDS.length;
     const csize = Math.min(size, 30);
     const ccell = csize + chipGap;
-    const cstartX = (sideW - (csize * cols + chipGap * (cols - 1))) / 2 + csize / 2;
-    const cstartY = startY + Math.ceil(baseIdx / cols) * cell + 6 + csize / 2;
+    const cgridX = (sideW - (csize * cols + chipGap * (cols - 1))) / 2 + csize / 2;
+    const cgridY = gridY0 + Math.ceil(baseIdx / cols) * cell + 6 + csize / 2;
     const placeCustom = (chip, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      chip.setSize(csize).setPos(cstartX + col * ccell, cstartY + row * ccell);
+      chip.setSize(csize).setPos(cgridX + col * ccell, cgridY + row * ccell);
     };
     placeCustom(this.btnNew, 0);
     this.customChips.forEach((c, i) => placeCustom(c.chip, i + 1));
 
     const customRows = Math.ceil((1 + this.customChips.length) / cols);
-    const hintY = Math.min(h - 24, cstartY + (customRows - 1) * ccell + csize / 2 + 24);
+    const hintY = Math.min(h - 24, cgridY + (customRows - 1) * ccell + csize / 2 + 24);
     this.hintText.setPosition(sideW / 2, hintY);
     this.hintText.setFontSize(9);
     this.hintText.setWordWrapWidth(Math.max(80, sideW - 12));
