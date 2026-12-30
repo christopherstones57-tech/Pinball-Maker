@@ -15,6 +15,7 @@ import {
   SPINNER_RADIUS
 } from './blocks.js';
 import { TABLE_ANGLE } from './table.js';
+import { normalizeTableColors, DEFAULT_TABLE_COLORS } from './palette.js';
 
 export const GRID = 24;
 export const MAX_TABLES = 5;
@@ -28,6 +29,7 @@ export function defaultLayout() {
   return {
     bg: null,
     angle: TABLE_ANGLE.default,
+    colors: { ...DEFAULT_TABLE_COLORS },
     customBlocks: [],
     blocks: []
   };
@@ -207,6 +209,7 @@ function readTable(raw) {
   layout.angle = Number.isFinite(angle)
     ? Math.max(TABLE_ANGLE.min, Math.min(TABLE_ANGLE.max, angle))
     : TABLE_ANGLE.default;
+  layout.colors = normalizeTableColors(layout.colors);
   layout.bg = null;
   try {
     layout.bg = window.localStorage.getItem(bgKey(raw.id)) || null;
@@ -250,6 +253,7 @@ function migrateLegacy() {
   const l = layout || defaultLayout();
   if (!Array.isArray(l.customBlocks)) l.customBlocks = [];
   if (typeof l.angle !== 'number') l.angle = TABLE_ANGLE.default;
+  l.colors = normalizeTableColors(l.colors);
   if (!l.bg) l.bg = bg || null;
   const id = uid();
   const table = { id, name: 'MY TABLE', thumb: buildThumbnail(l), updatedAt: Date.now(), layout: l };

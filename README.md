@@ -1,6 +1,6 @@
 # Pinball Maker
 
-Version 0.4.1
+Version 0.5.0
 
 A neon HD pinball game and table builder. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots and drain — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG background photo before previewing your table instantly.
 
@@ -15,6 +15,7 @@ Everything runs client-side with no build step: plain HTML, CSS, ES modules and 
 - **Ball selector** — eight pinballs with their own HD looks and physics: steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow.
 - **Table angle** — set the incline from 3° to 10°; gravity and speeds scale so each angle plays differently, and the table tilts visibly in 3D-styled HD art.
 - **Sound effects** — every block, flipper, plunger, drain, bonus and game over is synthesized with Web Audio, with editable pitch, waveform, decay, sweep and noise per block plus master volume and mute.
+- **256-colour palette** — every block, custom block and table colour (left/right flippers, plunger, table outline and the dot-matrix scoreboard) can be picked from a 256-swatch colour grid.
 - **Table Maker** — a full block library with loop rails and left/right loop blocks, custom block creator, ramp builder, drag to place and move with grid snapping, duplicate, delete, undo, clear, Save and Play (instant live preview).
 - **Photo backgrounds** — pick a PNG or JPG from the device in the Maker; it is cover-cropped into the playfield with a dark veil so the neon walls and ball stay readable, and saved with the active table. Export a transparent empty-table PNG template to draw over in GIMP or another art app, then import it back as the background.
 - **Controls** — left/right arrows or A/D (or on-screen buttons/joystick) for flippers; hold/release Space for the plunger; gamepad LT/RT flippers, A launch, Y tilt; M for the Maker; T rotate table; P/Esc pause; R restart. Touch and keyboard both work everywhere.

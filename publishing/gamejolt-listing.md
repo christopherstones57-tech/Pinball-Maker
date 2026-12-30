@@ -47,6 +47,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Eight selectable pinballs with unique HD looks and physics personalities
 - Table angle selector from 3° to 10° with visible tilt
 - Synthesized sound effects for every block and event, with per-block sound editor and master volume / mute
+- 256-colour palette picker for every block, custom block and table colour, including flippers, plunger, table outline and the dot-matrix scoreboard
 - Animated pixel LED scoreboard with feature lights that react to play
 - One-way lane gate that stops the ball falling back to the plunger
 - Transparent empty-table PNG template export for drawing custom backgrounds

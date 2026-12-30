@@ -139,12 +139,12 @@ export function makeSlingTexture(scene, s) {
 
 // --- drop targets ----------------------------------------------------------
 
-export function makeTargetTexture(scene, down) {
-  const key = down ? 'blk-target-down' : 'blk-target-up';
+export function makeTargetTexture(scene, down, color = 0xffb31f) {
+  const key = `blk-target-${color}-${down ? 'd' : 'u'}`;
   const w = TARGET_HALF_W * 2 + 16;
   const h = TARGET_HALF_H * 2 + 18;
-  const col = '#ffb31f';
-  const hot = '#ffe6a8';
+  const col = hex(color);
+  const hot = hex(lighten(color, 0.65));
 
   bake(scene, key, w, h, (ctx) => {
     const x = 8;
@@ -156,17 +156,23 @@ export function makeTargetTexture(scene, down) {
     ctx.fillStyle = 'rgba(6,8,28,0.9)';
     roundRectPath(ctx, x - 3, 12, tw + 6, 8, 3);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,179,31,0.4)';
+    ctx.save();
+    ctx.globalAlpha = 0.4;
+    ctx.strokeStyle = col;
     ctx.lineWidth = 1;
     ctx.stroke();
+    ctx.restore();
 
     if (down) {
-      ctx.fillStyle = '#3a2a10';
+      ctx.fillStyle = '#161a3a';
       roundRectPath(ctx, x, y + 2, tw, th - 3, 3);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,179,31,0.55)';
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = col;
       ctx.lineWidth = 1.2;
       ctx.stroke();
+      ctx.restore();
       return;
     }
 
@@ -176,7 +182,7 @@ export function makeTargetTexture(scene, down) {
     const face = ctx.createLinearGradient(0, y, 0, y + th);
     face.addColorStop(0, hot);
     face.addColorStop(0.45, col);
-    face.addColorStop(1, '#7a3d05');
+    face.addColorStop(1, '#1b1a34');
     ctx.fillStyle = face;
     roundRectPath(ctx, x, y, tw, th, 3.5);
     ctx.fill();
@@ -200,10 +206,14 @@ export function makeTargetTexture(scene, down) {
 
 // --- spinner ---------------------------------------------------------------
 
-export function makeSpinnerTextures(scene) {
+export function makeSpinnerTextures(scene, color = 0x4dffb8) {
   const fw = 56;
   const fh = 22;
-  bake(scene, 'blk-spinner-frame', fw, fh, (ctx) => {
+  const col = hex(color);
+  const hot = hex(lighten(color, 0.65));
+  const frameKey = `blk-spinner-frame-${color}`;
+  const barKey = `blk-spinner-bar-${color}`;
+  bake(scene, frameKey, fw, fh, (ctx) => {
     const cy = fh / 2;
     // two posts and a thin axle between them
     ctx.strokeStyle = 'rgba(160,200,255,0.55)';
@@ -214,12 +224,12 @@ export function makeSpinnerTextures(scene) {
     ctx.stroke();
     for (const x of [8, fw - 8]) {
       ctx.save();
-      ctx.shadowColor = '#4dffb8';
+      ctx.shadowColor = col;
       ctx.shadowBlur = 7;
       const g = ctx.createLinearGradient(x, cy - 8, x, cy + 8);
-      g.addColorStop(0, '#d6fff0');
-      g.addColorStop(0.5, '#4dffb8');
-      g.addColorStop(1, '#0d3a2c');
+      g.addColorStop(0, hot);
+      g.addColorStop(0.5, col);
+      g.addColorStop(1, '#141638');
       ctx.fillStyle = g;
       roundRectPath(ctx, x - 3, cy - 8, 6, 16, 3);
       ctx.fill();
@@ -233,14 +243,14 @@ export function makeSpinnerTextures(scene) {
 
   const bw = 46;
   const bh = 14;
-  bake(scene, 'blk-spinner-bar', bw, bh, (ctx) => {
+  bake(scene, barKey, bw, bh, (ctx) => {
     ctx.save();
-    ctx.shadowColor = '#4dffb8';
+    ctx.shadowColor = col;
     ctx.shadowBlur = 8;
     const g = ctx.createLinearGradient(0, 0, 0, bh);
-    g.addColorStop(0, '#eafff6');
-    g.addColorStop(0.4, '#4dffb8');
-    g.addColorStop(1, '#0b3a2a');
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.4, col);
+    g.addColorStop(1, '#141638');
     ctx.fillStyle = g;
     roundRectPath(ctx, 2, 3, bw - 4, bh - 6, 4);
     ctx.fill();
@@ -257,7 +267,7 @@ export function makeSpinnerTextures(scene) {
     ctx.stroke();
   });
 
-  return { frameW: fw, frameH: fh, barW: bw, barH: bh };
+  return { frameKey, barKey, frameW: fw, frameH: fh, barW: bw, barH: bh };
 }
 
 // --- rollover lane ---------------------------------------------------------
@@ -324,7 +334,9 @@ export function makeRolloverTexture(scene, color, lit) {
 
 export function makeGuideTexture(scene, b) {
   const bendDeg = Math.round(((b.bend || 0) * 180) / Math.PI);
-  const key = `blk-guide-${b.len}-${bendDeg}`;
+  const color = b.color ?? 0x2ee6ff;
+  const col = hex(color);
+  const key = `blk-guide-${b.len}-${bendDeg}-${color}`;
   const pts = guidePoints(b);
   const pad = 14;
   const xs = pts.map((p) => p.x);
@@ -344,7 +356,7 @@ export function makeGuideTexture(scene, b) {
     for (let i = 1; i < local.length; i++) ctx.lineTo(local[i].x, local[i].y);
     ctx.stroke();
 
-    neonLine(ctx, local, '#2ee6ff', 5);
+    neonLine(ctx, local, col, 5);
 
     // inner guide line
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';
@@ -360,7 +372,7 @@ export function makeGuideTexture(scene, b) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#2ee6ff';
+      ctx.strokeStyle = col;
       ctx.lineWidth = 1.8;
       ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,0.9)';
@@ -376,7 +388,9 @@ export function makeGuideTexture(scene, b) {
 // --- wall segment ----------------------------------------------------------
 
 export function makeWallTexture(scene, b) {
-  const key = `blk-wall-${b.len}`;
+  const color = b.color ?? 0xff3fb4;
+  const col = hex(color);
+  const key = `blk-wall-${b.len}-${color}`;
   const w = (b.len ?? 120) + 20;
   const h = 22;
 
@@ -387,14 +401,14 @@ export function makeWallTexture(scene, b) {
     neonLine(ctx, [
       { x: x0, y: cy },
       { x: x1, y: cy }
-    ], '#ff3fb4', 6);
+    ], col, 6);
 
     for (const x of [x0, x1]) {
       ctx.fillStyle = '#0a1030';
       ctx.beginPath();
       ctx.arc(x, cy, 5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#ff3fb4';
+      ctx.strokeStyle = col;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -676,7 +690,9 @@ export function makeCustomTextures(scene, b) {
 export function makeRampTexture(scene, b) {
   const bendDeg = Math.round(((b.bend || 0) * 180) / Math.PI);
   const width = b.width ?? 44;
-  const key = `blk-ramp-${b.len}-${bendDeg}-${width}`;
+  const color = b.color ?? 0x2ee6ff;
+  const col = hex(color);
+  const key = `blk-ramp-${b.len}-${bendDeg}-${width}-${color}`;
   const { left, right, center } = rampPaths(b);
   const all = [...left, ...right];
   const pad = 14;
@@ -702,7 +718,8 @@ export function makeRampTexture(scene, b) {
     ctx.stroke();
 
     // cross slats along the lane
-    ctx.strokeStyle = 'rgba(46,230,255,0.35)';
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.35;
     ctx.lineWidth = 2;
     for (let i = 0; i < L.length; i++) {
       if (i % 2 !== 0) continue;
@@ -711,10 +728,11 @@ export function makeRampTexture(scene, b) {
       ctx.lineTo(R[i].x, R[i].y);
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
 
     // the two neon rails
-    neonLine(ctx, L, '#2ee6ff', 4);
-    neonLine(ctx, R, '#2ee6ff', 4);
+    neonLine(ctx, L, col, 4);
+    neonLine(ctx, R, col, 4);
 
     // end posts
     for (const p of [C[0], C[C.length - 1]]) {
@@ -722,7 +740,7 @@ export function makeRampTexture(scene, b) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#2ee6ff';
+      ctx.strokeStyle = col;
       ctx.lineWidth = 1.6;
       ctx.stroke();
     }
@@ -738,7 +756,7 @@ export function makeRailsTexture(scene, b) {
   const radius = b.radius ?? 46;
   const len = b.len ?? 90;
   const dir = b.type === 'loopL' ? -1 : 1;
-  const color = b.type === 'loopL' ? 0x2ee6ff : 0xff3fb4;
+  const color = typeof b.color === 'number' ? b.color : b.type === 'loopL' ? 0x2ee6ff : 0xff3fb4;
   const col = hex(color);
   const key = `blk-rails-${dir}-${color}-${loops}-${radius}-${len}`;
   const pts = railsPath(b);
@@ -837,6 +855,10 @@ export function makeBlockTextures(scene, blocks) {
     if (!type) continue;
     if (b.type === 'custom') makeCustomTextures(scene, b);
     else if (b.type === 'sling') makeSlingTexture(scene, b);
+    else if (b.type === 'targets') {
+      makeTargetTexture(scene, false, b.color ?? 0xffb31f);
+      makeTargetTexture(scene, true, b.color ?? 0xffb31f);
+    } else if (b.type === 'spinner') makeSpinnerTextures(scene, b.color ?? 0x4dffb8);
     else if (b.type === 'rollover') {
       makeRolloverTexture(scene, b.color, false);
       makeRolloverTexture(scene, b.color, true);

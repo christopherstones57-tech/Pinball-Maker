@@ -4,6 +4,8 @@
 // and a pixel animation strip) that react to play. The four round action
 // chips (Table Maker, rotate table, ball selector, audio) sit on the right.
 
+import { scoreboardPalette } from './palette.js';
+
 // Seven-segment maps for the LED digits.
 const LED_SEGMENTS = [
   'abcdef',
@@ -23,8 +25,6 @@ const PIXEL_BALL = ['01110', '11111', '11111', '11111', '01110'];
 
 // 5x5 pixel lane-light bitmap.
 const PIXEL_LANE = ['00100', '01110', '11111', '01110', '00100'];
-
-const FEATURE_COLORS = [0x2ee6ff, 0xff3fb4, 0xffb31f];
 
 function clamp01(v) {
   return Math.max(0, Math.min(1, v));
@@ -70,8 +70,9 @@ export class Hud {
     this.ballTint = 0x2ee6ff;
 
     // feature graphics state
+    this.pal = scoreboardPalette(0xffb31f);
     this.bumperFlash = [0, 0, 0];
-    this.bumperColors = [0x2ee6ff, 0xff3fb4, 0xffb31f];
+    this.bumperColors = [...this.pal];
     this.combo = 0;
     this.comboMax = 8;
     this.comboTimer = 0;
@@ -345,6 +346,12 @@ export class Hud {
     this.audioIcon.setTexture(muted ? 'icon-volume-x' : 'icon-volume-2');
   }
 
+  setTheme(colors) {
+    const scoreColor = colors && typeof colors.scoreboard === 'number' ? colors.scoreboard : 0xffb31f;
+    this.pal = scoreboardPalette(scoreColor);
+    this.bumperColors = [...this.pal];
+  }
+
   // A scoring hit: pushes the combo meter, animation strip and multiball
   // indicator into motion.
   onScore(points = 0) {
@@ -452,18 +459,18 @@ export class Hud {
     const ox = this.ox;
     const oy = this.oy;
 
-    // arcade-cabinet strip background
-    g.fillStyle(0x04051a, 1);
+    // arcade-cabinet strip background, tinted by the scoreboard colour
+    g.fillStyle(mixColor(0x04051a, this.pal[0], 0.08), 1);
     g.fillRect(ox, oy, w, h);
-    g.fillStyle(0x0a0d2a, 1);
+    g.fillStyle(mixColor(0x0a0d2a, this.pal[0], 0.12), 1);
     g.fillRect(ox, oy, w, h - 3);
-    g.fillStyle(0x121743, 0.85);
+    g.fillStyle(mixColor(0x121743, this.pal[1], 0.14), 0.85);
     g.fillRect(ox, oy, w, Math.round(h * 0.42));
-    g.fillStyle(0x1a1450, 0.35);
+    g.fillStyle(mixColor(0x1a1450, this.pal[0], 0.2), 0.35);
     g.fillRect(ox, oy, w, 2);
 
     // faint pixel grid
-    g.fillStyle(0x2ee6ff, 0.08);
+    g.fillStyle(this.pal[0], 0.08);
     for (let x = ox + 6; x < ox + w - 2; x += 12) {
       for (let y = oy + 5; y < oy + h - 4; y += 12) g.fillRect(x, y, 2, 2);
     }
@@ -473,16 +480,16 @@ export class Hud {
     for (let y = oy + 4; y < oy + h - 3; y += 3) g.fillRect(ox, y, w, 1);
 
     // pixel corner brackets and neon underline
-    g.fillStyle(0x2ee6ff, 0.9);
+    g.fillStyle(this.pal[0], 0.9);
     g.fillRect(ox + 2, oy + 2, 3, 3);
     g.fillRect(ox + 2, oy + 2, 9, 2);
-    g.fillStyle(0xff3fb4, 0.9);
+    g.fillStyle(this.pal[1], 0.9);
     g.fillRect(ox + w - 5, oy + 2, 3, 3);
     g.fillRect(ox + w - 11, oy + 2, 9, 2);
     const half = Math.round(w / 2);
-    g.fillStyle(0x2ee6ff, 0.95);
+    g.fillStyle(this.pal[0], 0.95);
     g.fillRect(ox, oy + h - 3, half, 3);
-    g.fillStyle(0xff3fb4, 0.95);
+    g.fillStyle(this.pal[1], 0.95);
     g.fillRect(ox + half, oy + h - 3, w - half, 3);
 
     this.drawScore(g, time);
@@ -497,9 +504,9 @@ export class Hud {
     const h = Math.round(box.h);
     g.fillStyle(0x02030f, 0.92);
     g.fillRect(x, y, w, h);
-    g.fillStyle(0x070a20, 1);
+    g.fillStyle(mixColor(0x070a20, this.pal[0], 0.08), 1);
     g.fillRect(x + t, y + t, w - t * 2, h - t * 2);
-    g.fillStyle(0x141a44, 0.85);
+    g.fillStyle(mixColor(0x141a44, this.pal[0], 0.15), 0.85);
     g.fillRect(x + t, y + t, w - t * 2, 2);
     g.fillStyle(border, 0.55);
     g.fillRect(x, y, w, t);
@@ -580,9 +587,10 @@ export class Hud {
     const led = this.scoreLed;
     if (!box || !led) return;
     const flash = clamp01(this.scoreFlash);
-    this.panel(g, box, mixColor(0x2ee6ff, 0xffb31f, flash * 0.8), 2);
+    this.panel(g, box, mixColor(this.pal[1], this.pal[0], flash * 0.8), 2);
 
-    const baseLit = mixColor(0xffb31f, 0xfff3b0, flash * 0.85);
+    const baseLit = mixColor(this.pal[0], 0xffffff, flash * 0.85);
+    const offCol = mixColor(0x0b0d16, this.pal[0], 0.28);
     const value = Math.max(
       0,
       Math.min(Math.pow(10, this.digits) - 1, Math.floor(this.shownScore + 1e-6))
@@ -601,7 +609,7 @@ export class Hud {
         led.dw,
         led.dh,
         col,
-        0x3a2410,
+        offCol,
         0.35 + flash * 0.65 + df * 0.6
       );
     }
@@ -612,7 +620,7 @@ export class Hud {
       g.fillRect(box.x + 3, y, box.w - 6, 1);
     }
     if (flash > 0.01) {
-      g.fillStyle(0xfff3b0, 0.08 + flash * 0.14);
+      g.fillStyle(mixColor(0xffffff, this.pal[0], 0.4), 0.08 + flash * 0.14);
       g.fillRect(box.x + 2, box.y + 2, box.w - 4, box.h - 4);
     }
   }
@@ -622,7 +630,7 @@ export class Hud {
     const led = this.ballLed;
     if (!box || !led) return;
     const flash = clamp01(this.ballFlash);
-    this.panel(g, box, mixColor(0x2ee6ff, 0xffffff, flash * 0.6), 2);
+    this.panel(g, box, mixColor(this.pal[1], 0xffffff, flash * 0.6), 2);
 
     const ic = led.icon;
     this.drawPixelBall(
@@ -634,10 +642,11 @@ export class Hud {
       0.95
     );
     const low = this.ballsLeft <= 1;
-    const base = mixColor(0x2ee6ff, 0xff3fb4, low ? 0.7 : 0);
+    const base = mixColor(this.pal[1], this.pal[2], low ? 0.7 : 0);
     const col = mixColor(base, 0xffffff, flash * 0.8);
     const d = Math.max(0, Math.min(9, this.ballsLeft));
-    this.drawDigit(g, d, led.x, led.y, led.dw, led.dh, col, 0x0d2a3a, 0.45 + flash);
+    const offCol = mixColor(0x0b0d16, this.pal[1], 0.25);
+    this.drawDigit(g, d, led.x, led.y, led.dw, led.dh, col, offCol, 0.45 + flash);
   }
 
   drawFeatures(g, time) {
@@ -724,7 +733,7 @@ export class Hud {
     for (let i = 0; i < pips; i++) {
       const px = sx + i * (pipW + gapP);
       if (i < lit) {
-        const base = i < 3 ? 0x2ee6ff : i < 6 ? 0xff3fb4 : 0xffb31f;
+        const base = i < 3 ? this.pal[0] : i < 6 ? this.pal[1] : this.pal[2];
         const wave = 0.7 + 0.3 * Math.sin(time / 130 - i * 0.8);
         const col = mixColor(base, 0xffffff, Math.min(1, pulse * 0.7));
         const grow = pulse > 0.02 ? Math.round(pulse * 2) : 0;
@@ -741,7 +750,7 @@ export class Hud {
     }
     if (this.combo >= 6) {
       const p = 0.5 + 0.5 * Math.sin(time / 90);
-      g.fillStyle(mixColor(0xff3fb4, 0xffb31f, p), 0.25 + 0.35 * p);
+      g.fillStyle(mixColor(this.pal[1], this.pal[2], p), 0.25 + 0.35 * p);
       g.fillRect(box.x + 1, box.y + 1, box.w - 2, 2);
       g.fillRect(box.x + 1, box.y + box.h - 3, box.w - 2, 2);
     }
@@ -759,10 +768,10 @@ export class Hud {
       const pulse = on ? Math.min(1, t * 2) * (0.7 + 0.3 * Math.sin(time / 110 + i)) : 0;
       if (on) {
         const gr = Math.round(s * 0.75);
-        g.fillStyle(0x2ee6ff, 0.16 * pulse);
+        g.fillStyle(this.pal[0], 0.16 * pulse);
         g.fillRect(Math.round(cx - gr / 2), Math.round(cy - gr / 2), gr, gr);
       }
-      const col = on ? mixColor(0x2ee6ff, 0xffffff, pulse * 0.55) : 0x222a5a;
+      const col = on ? mixColor(this.pal[0], 0xffffff, pulse * 0.55) : 0x222a5a;
       const alpha = on ? 0.5 + 0.5 * pulse : 0.8;
       const info = this.drawPixelBitmap(g, PIXEL_LANE, cx, cy, s, col, alpha);
       if (on) {
@@ -785,7 +794,7 @@ export class Hud {
         const ch = 0.5 + 0.5 * Math.sin(time / 90 - i * 1.4);
         if (ch * flash > 0.12) {
           const gr = Math.round(s * 1.12);
-          g.fillStyle(mixColor(0x2ee6ff, 0xffb31f, i / 2), 0.3 * flash * ch);
+          g.fillStyle(mixColor(this.pal[0], this.pal[2], i / 2), 0.3 * flash * ch);
           g.fillRect(Math.round(cx - gr / 2), Math.round(cy - gr / 2), gr, gr);
         }
       }
@@ -804,7 +813,7 @@ export class Hud {
   drawStrip(g, sp, time) {
     if (!sp) return;
     const energy = clamp01(this.energy + this.motionS * 0.22);
-    const pal = FEATURE_COLORS;
+    const pal = this.pal;
     const shift = Math.floor(time / 300);
     for (let c = 0; c < sp.cols; c++) {
       const n1 = 0.5 + 0.5 * Math.sin(time / 260 + c * 0.55);

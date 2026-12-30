@@ -8,6 +8,7 @@ import { TABLE, TABLE_ANGLE } from '../table.js';
 import { computeLayout, COARSE, setOrientation } from '../layout.js';
 import {
   makeTableBackdrop,
+  backdropKeyFor,
   applyTableBackdrop,
   makeTableTemplateCanvas,
   makeBallTexture,
@@ -32,7 +33,6 @@ import {
   BUILTIN_KINDS,
   CUSTOM_SHAPES,
   CUSTOM_SHAPE_KINDS,
-  CUSTOM_COLORS,
   CUSTOM_SOUNDS,
   makeBlock,
   makeCustomDef,
@@ -41,6 +41,13 @@ import {
   blockLabel,
   isBlockRotatable
 } from '../blocks.js';
+import {
+  PALETTE_256,
+  colorHex,
+  normalizeTableColors,
+  TABLE_COLOR_FIELDS,
+  tableColorValue
+} from '../palette.js';
 import { makeBlockTextures } from '../blockart.js';
 import { BlockView } from '../blockview.js';
 import { sfxFields, sfxWaves, getSfx, ensureSfx, playSynth, unlockAudio } from '../sfx.js';
@@ -74,19 +81,24 @@ export class MakerScene extends Phaser.Scene {
     this.angleBounds = null;
     this.panelTab = 'block';
     this.testRect = null;
+    this.colorsOpen = false;
+    this.colorOpen = false;
+    this.colorPick = null;
   }
 
   create() {
-    makeTableBackdrop(this);
+    this.theme = normalizeTableColors(this.layout.colors);
+    this.layout.colors = this.theme;
+    this.bgBaseKey = makeTableBackdrop(this, this.theme);
     makeBallTexture(this);
-    makeFlipperTextures(this);
+    this.flipperKeys = makeFlipperTextures(this, this.theme);
     makeUiTextures(this);
     makeBlockTextures(this, this.layout.blocks);
     registerIcons(
       this,
       [
         'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'rotate-ccw', 'grid-3x3',
-        'image-up', 'image-off', 'download', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
+        'image-up', 'image-off', 'download', 'palette', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
       ],
       96,
       '#ffffff'
@@ -104,6 +116,8 @@ export class MakerScene extends Phaser.Scene {
     this.buildPanel();
     this.buildCreator();
     this.buildAnglePanel();
+    this.buildColorsPanel();
+    this.buildColorPicker();
     this.buildToast();
 
     this.setupInput();
@@ -122,16 +136,19 @@ export class MakerScene extends Phaser.Scene {
   // ---------- world ----------
 
   buildWorld() {
-    this.world.add(this.add.image(TABLE.W / 2, TABLE.H / 2, 'table-bg').setDisplaySize(TABLE.W, TABLE.H));
+    this.world.add(this.add.image(TABLE.W / 2, TABLE.H / 2, this.bgBaseKey).setDisplaySize(TABLE.W, TABLE.H));
     this.bgImg = this.world.list[this.world.list.length - 1];
     this.applyBg = () => {
       if (!this.bgImg || !this.bgImg.active) return;
-      const key = applyTableBackdrop(this, this.layout.bg, (k) => {
-        if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(k).setDisplaySize(TABLE.W, TABLE.H);
-      });
-      if (key !== 'table-bg' || !this.layout.bg) {
-        this.bgImg.setTexture(key).setDisplaySize(TABLE.W, TABLE.H);
-      }
+      const key = applyTableBackdrop(
+        this,
+        this.layout.bg,
+        (k) => {
+          if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(k).setDisplaySize(TABLE.W, TABLE.H);
+        },
+        this.theme
+      );
+      if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(key).setDisplaySize(TABLE.W, TABLE.H);
     };
     this.applyBg();
 
@@ -142,16 +159,18 @@ export class MakerScene extends Phaser.Scene {
     this.world.add(this.blockLayer);
 
     // static flippers, so the playfield reads exactly like the real table
+    this.flipperImgs = {};
     for (const side of ['L', 'R']) {
       const spec = TABLE.flippers[side];
       const o = flipperOrigin(spec);
-      const key = side === 'L' ? 'flipper-l' : 'flipper-r';
+      const key = this.flipperKeys[side];
       const img = this.add
         .image(spec.px, spec.py, key)
         .setOrigin(o.x, 0.5)
         .setDisplaySize(o.w, o.h)
         .setRotation(spec.rest);
       this.world.add(img);
+      this.flipperImgs[side] = img;
     }
 
     this.overlay = this.add.graphics();
@@ -190,6 +209,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnPlay = mk('play', () => this.playTable(), true);
     this.btnRotate = mk('rotate-cw', () => this.toggleOrientation());
     this.btnAngle = mk('gauge', () => this.openAnglePanel());
+    this.btnColors = mk('palette', () => this.openColorsPanel());
     this.btnTables = mk('layout-grid', () => this.openTables());
 
     this.stripGfx = this.add.graphics().setDepth(D - 2);
@@ -290,18 +310,24 @@ export class MakerScene extends Phaser.Scene {
       this.rows.push(row);
     }
 
-    // one colour-swatch row, shared by every colour field
-    this.swatchRow = { label: this.add.text(0, 0, '', {
-      fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#8fa2ff'
-    }).setOrigin(0, 0.5), field: null, zones: [], colors: [] };
+    // one colour-button row, shared by every colour field
+    this.swatchRow = {
+      label: this.add
+        .text(0, 0, '', { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#8fa2ff' })
+        .setOrigin(0, 0.5),
+      hex: this.add
+        .text(0, 0, '', { fontFamily: SANS, fontSize: '12px', fontStyle: '800', color: '#ffffff' })
+        .setOrigin(0, 0.5),
+      field: null,
+      zones: [],
+      colors: []
+    };
     this.swatchGfx = this.add.graphics();
-    this.panel.add([this.swatchRow.label, this.swatchGfx]);
-    for (let i = 0; i < 5; i++) {
-      const zone = this.add.zone(0, 0, 34, 34).setInteractive({ useHandCursor: true });
-      zone.on('pointerup', () => this.setSwatch(i));
-      this.panel.add(zone);
-      this.swatchRow.zones.push(zone);
-    }
+    this.panel.add([this.swatchRow.label, this.swatchRow.hex, this.swatchGfx]);
+    const swatchZone = this.add.zone(0, 0, 34, 34).setInteractive({ useHandCursor: true });
+    swatchZone.on('pointerup', () => this.openBlockColorPicker());
+    this.panel.add(swatchZone);
+    this.swatchRow.zones.push(swatchZone);
 
     // sound tab controls: waveform chips and a Test button
     this.waveGfx = this.add.graphics();
@@ -398,13 +424,13 @@ export class MakerScene extends Phaser.Scene {
 
     this.creatorSwatchLabel = this.add.text(0, 0, 'COLOUR', labelStyle).setOrigin(0, 0.5);
     this.creatorSwatchGfx = this.add.graphics();
-    this.creatorRoot.add([this.creatorSwatchLabel, this.creatorSwatchGfx]);
-    this.creatorZones = CUSTOM_COLORS.map((color, i) => {
-      const z = this.add.zone(0, 0, 30, 30).setInteractive({ useHandCursor: true });
-      z.on('pointerup', () => this.setCreatorColor(i));
-      this.creatorRoot.add(z);
-      return z;
-    });
+    this.creatorColorHex = this.add
+      .text(0, 0, '', { fontFamily: SANS, fontSize: '12px', fontStyle: '800', color: '#ffffff' })
+      .setOrigin(0, 0.5);
+    this.creatorRoot.add([this.creatorSwatchLabel, this.creatorColorHex, this.creatorSwatchGfx]);
+    this.creatorColorZone = this.add.zone(0, 0, 34, 34).setInteractive({ useHandCursor: true });
+    this.creatorColorZone.on('pointerup', () => this.openCreatorColorPicker());
+    this.creatorRoot.add(this.creatorColorZone);
 
     this.creatorSoundLabel = this.add.text(0, 0, 'SOUND', labelStyle).setOrigin(0, 0.5);
     this.creatorSoundValue = this.add.text(0, 0, '', valueStyle).setOrigin(0.5);
@@ -429,7 +455,7 @@ export class MakerScene extends Phaser.Scene {
     this.creator = {
       name: '',
       shape: 'bumper',
-      color: CUSTOM_COLORS[0],
+      color: 0x2ee6ff,
       glow: 0.6,
       size: CUSTOM_SHAPES.bumper.defaultSize,
       bounce: 0.55,
@@ -589,27 +615,24 @@ export class MakerScene extends Phaser.Scene {
       row.plus.setSize(30).setPos(plusX, cy);
     });
 
-    // colour swatches
+    // colour button showing the chosen colour and its hex code
     const colorCy = py + colorDy;
     this.creatorSwatchLabel.setPosition(px + 14, colorCy);
     const sg = this.creatorSwatchGfx;
     sg.clear();
-    const startX = px + 104;
-    const avail = px + pw - 16 - startX;
-    const gap = Math.min(40, avail / CUSTOM_COLORS.length);
-    const sw = Math.min(24, gap - 6);
-    CUSTOM_COLORS.forEach((color, i) => {
-      const x = startX + (i + 0.5) * gap;
-      const z = this.creatorZones[i];
-      z.setPosition(x, colorCy);
-      z.setSize(sw + 8, sw + 8);
-      if (z.input && z.input.hitArea) z.input.hitArea.setSize(sw + 8, sw + 8);
-      sg.fillStyle(color, 1);
-      sg.fillCircle(x, colorCy, sw / 2);
-      const active = c.color === color;
-      sg.lineStyle(active ? 3 : 1.5, 0xffffff, active ? 1 : 0.45);
-      sg.strokeCircle(x, colorCy, sw / 2);
-    });
+    const sx = px + 104;
+    const avail = px + pw - 16 - sx;
+    const sw = Math.min(130, Math.max(64, avail - 78));
+    sg.fillStyle(c.color, 1);
+    sg.fillRoundedRect(sx, colorCy - 13, sw, 26, 8);
+    sg.lineStyle(2, 0xffffff, 0.85);
+    sg.strokeRoundedRect(sx, colorCy - 13, sw, 26, 8);
+    this.creatorColorHex.setText(colorHex(c.color)).setPosition(sx + sw + 10, colorCy);
+    const zw = Math.min(avail, sw + 86);
+    this.creatorColorZone.setPosition(sx + zw / 2, colorCy).setSize(zw, 34);
+    if (this.creatorColorZone.input && this.creatorColorZone.input.hitArea) {
+      this.creatorColorZone.input.hitArea.setSize(zw, 34);
+    }
 
     // sound row
     const soundCy = py + soundDy;
@@ -641,12 +664,15 @@ export class MakerScene extends Phaser.Scene {
     haptic('tick');
   }
 
-  setCreatorColor(i) {
+  openCreatorColorPicker() {
     const c = this.creator;
-    if (!c || CUSTOM_COLORS[i] === undefined) return;
-    c.color = CUSTOM_COLORS[i];
-    this.refreshCreator();
-    haptic('tick');
+    if (!c) return;
+    this.openColorPicker('BLOCK COLOUR', c.color, (color) => {
+      if (!this.creator) return;
+      this.creator.color = color;
+      this.refreshCreator();
+      haptic('tick');
+    });
   }
 
   cycleCreatorSound(dir) {
@@ -746,7 +772,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openAnglePanel() {
-    if (this.creator || this.angleOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
     this.drag = null;
     this.angleOpen = true;
     this.angleRoot.setVisible(true);
@@ -967,6 +993,290 @@ export class MakerScene extends Phaser.Scene {
     g.strokeCircle(ax, ay, 4);
   }
 
+  // ---------- table colours and 256-colour picker ----------
+
+  tableColors() {
+    this.layout.colors = normalizeTableColors(this.layout.colors);
+    return this.layout.colors;
+  }
+
+  applyTheme() {
+    const oldKey = this.theme ? backdropKeyFor(this.theme) : null;
+    this.theme = normalizeTableColors(this.layout.colors);
+    this.layout.colors = this.theme;
+    this.flipperKeys = makeFlipperTextures(this, this.theme);
+    if (this.flipperImgs) {
+      for (const side of ['L', 'R']) {
+        const img = this.flipperImgs[side];
+        if (img && img.active) img.setTexture(this.flipperKeys[side]);
+      }
+    }
+    if (this.applyBg) this.applyBg();
+    const newKey = backdropKeyFor(this.theme);
+    if (oldKey && oldKey !== newKey) {
+      for (const key of this.textures.getTextureKeys()) {
+        if (key === oldKey || key.startsWith(oldKey + '-custom-')) this.textures.remove(key);
+      }
+    }
+  }
+
+  buildColorsPanel() {
+    const D = 500;
+    this.colorsBlocker = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive().setDepth(D - 1);
+    this.colorsBlocker.input.enabled = false;
+    this.colorsRoot = this.add.container(0, 0).setDepth(D).setVisible(false);
+    this.colorsBg = this.add.graphics();
+    this.colorsGfx = this.add.graphics();
+    this.colorsTitle = this.add
+      .text(0, 0, 'TABLE COLOURS', { fontFamily: SANS, fontSize: '13px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.colorsHint = this.add
+      .text(0, 0, 'TAP A COLOUR TO PICK FROM 256 COLOURS', {
+        fontFamily: SANS,
+        fontSize: '9px',
+        fontStyle: '800',
+        color: '#8fa2ff'
+      })
+      .setOrigin(0, 0.5);
+    this.colorsRoot.add([this.colorsBg, this.colorsGfx, this.colorsTitle, this.colorsHint]);
+    this.colorsClose = makeChipButton(this, {
+      icon: 'x',
+      size: 34,
+      depth: D + 1,
+      onTap: () => this.closeColorsPanel()
+    });
+    this.colorsRoot.add(this.colorsClose.container);
+    this.colorsRows = TABLE_COLOR_FIELDS.map((field) => {
+      const label = this.add
+        .text(0, 0, field.label, { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#dfe4ff' })
+        .setOrigin(0, 0.5);
+      const hex = this.add
+        .text(0, 0, '', { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#ffffff' })
+        .setOrigin(0, 0.5);
+      const zone = this.add.zone(0, 0, 10, 38).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => {
+        const cur = tableColorValue(this.tableColors(), field.key);
+        this.openColorPicker(field.label, cur, (color) => this.setTableColor(field.key, color));
+      });
+      this.colorsRoot.add([label, hex, zone]);
+      return { field, label, hex, zone };
+    });
+  }
+
+  openColorsPanel() {
+    if (this.creator || this.angleOpen || this.colorOpen || this.colorsOpen) return;
+    this.drag = null;
+    this.colorsOpen = true;
+    this.colorsRoot.setVisible(true);
+    this.colorsBlocker.input.enabled = true;
+    this.refreshColorsPanel();
+    haptic('tick');
+  }
+
+  closeColorsPanel() {
+    if (!this.colorsOpen) return;
+    this.colorsOpen = false;
+    this.colorsRoot.setVisible(false);
+    this.colorsBlocker.input.enabled = false;
+  }
+
+  setTableColor(key, color) {
+    const colors = this.tableColors();
+    const curKey = key === 'outline' ? colors.outline : colors[key];
+    if (curKey === color) return;
+    this.pushUndo();
+    const next = { ...colors };
+    next[key] = color;
+    this.layout.colors = normalizeTableColors(next);
+    this.applyTheme();
+    this.refreshColorsPanel();
+    haptic('tick');
+  }
+
+  refreshColorsPanel() {
+    if (!this.colorsOpen || !this.lay) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    const pw = Math.min(430, w - 16);
+    const ph = Math.min(64 + TABLE_COLOR_FIELDS.length * 44 + 26, h - 16);
+    const px = w / 2 - pw / 2;
+    const py = h / 2 - ph / 2;
+    this.colorsBlocker.setSize(w, h);
+    if (this.colorsBlocker.input && this.colorsBlocker.input.hitArea) {
+      this.colorsBlocker.input.hitArea.setSize(w, h);
+    }
+    const g = this.colorsBg;
+    g.clear();
+    g.fillStyle(0x04051a, 0.72);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 6, pw, ph, 16);
+    g.fillStyle(0x0d0f2e, 0.98);
+    g.fillRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(2, 0x9a6bff, 0.9);
+    g.strokeRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(1, 0x2ee6ff, 0.35);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+
+    this.colorsTitle.setPosition(px + 16, py + 24);
+    const bs = 32;
+    this.colorsClose.setSize(bs).setPos(px + pw - 14 - bs / 2, py + 24);
+    this.colorsHint.setPosition(px + 16, py + 46);
+
+    const sg = this.colorsGfx;
+    sg.clear();
+    const colors = this.tableColors();
+    const rowTop = py + 62;
+    this.colorsRows.forEach((row, i) => {
+      const cy = rowTop + i * 44 + 18;
+      row.label.setPosition(px + 16, cy);
+      const val = tableColorValue(colors, row.field.key);
+      const sx = px + 104;
+      const avail = px + pw - 16 - sx;
+      const sw = Math.min(150, Math.max(64, avail - 78));
+      sg.fillStyle(0x03041a, 0.85);
+      sg.fillRoundedRect(sx, cy - 15, sw, 30, 8);
+      sg.fillStyle(val, 1);
+      sg.fillRoundedRect(sx + 2, cy - 13, sw - 4, 26, 7);
+      sg.lineStyle(2, 0xffffff, 0.8);
+      sg.strokeRoundedRect(sx + 2, cy - 13, sw - 4, 26, 7);
+      row.hex.setText(colorHex(val)).setPosition(sx + sw + 10, cy);
+      row.zone.setPosition(px + pw / 2, cy).setSize(pw - 16, 38);
+      if (row.zone.input && row.zone.input.hitArea) row.zone.input.hitArea.setSize(pw - 16, 38);
+    });
+  }
+
+  buildColorPicker() {
+    const D = 560;
+    this.colorBlocker = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive().setDepth(D - 1);
+    this.colorBlocker.input.enabled = false;
+    this.colorRoot = this.add.container(0, 0).setDepth(D).setVisible(false);
+    this.colorBg = this.add.graphics();
+    this.colorGridGfx = this.add.graphics();
+    this.colorTitle = this.add
+      .text(0, 0, 'CHOOSE COLOUR', { fontFamily: SANS, fontSize: '13px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.colorPreviewLabel = this.add
+      .text(0, 0, '', { fontFamily: SANS, fontSize: '11px', fontStyle: '800', color: '#ffffff' })
+      .setOrigin(0, 0.5);
+    this.colorRoot.add([this.colorBg, this.colorGridGfx, this.colorTitle, this.colorPreviewLabel]);
+    this.colorClose = makeChipButton(this, {
+      icon: 'x',
+      size: 34,
+      depth: D + 1,
+      onTap: () => this.closeColorPicker()
+    });
+    this.colorRoot.add(this.colorClose.container);
+    this.colorGridZone = this.add.zone(0, 0, 10, 10).setInteractive({ useHandCursor: true });
+    this.colorGridZone.on('pointerup', (pointer) => this.pickColorAt(pointer));
+    this.colorRoot.add(this.colorGridZone);
+  }
+
+  openColorPicker(title, current, onPick) {
+    if (this.colorOpen) return;
+    this.colorOpen = true;
+    this.colorPick = { title, current, onPick, gridX: 0, gridY: 0, cell: 0 };
+    if (this.nameInput) this.nameInput.style.display = 'none';
+    this.colorRoot.setVisible(true);
+    this.colorBlocker.input.enabled = true;
+    this.refreshColorPicker();
+    haptic('tick');
+  }
+
+  closeColorPicker() {
+    if (!this.colorOpen) return;
+    this.colorOpen = false;
+    this.colorPick = null;
+    this.colorRoot.setVisible(false);
+    this.colorBlocker.input.enabled = false;
+    if (this.creator && this.nameInput) this.nameInput.style.display = '';
+  }
+
+  refreshColorPicker() {
+    if (!this.colorOpen || !this.lay || !this.colorPick) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    const cols = 16;
+    const maxPw = Math.min(440, w - 12);
+    let cell = Math.floor((maxPw - 32) / cols);
+    const maxGridByH = Math.floor((h - 24 - 74 - 48) / cols);
+    cell = Math.max(10, Math.min(cell, maxGridByH));
+    const gridW = cell * cols;
+    const pw = Math.max(220, gridW + 32);
+    const ph = 74 + gridW + 48;
+    const px = w / 2 - pw / 2;
+    const py = Math.max(8, h / 2 - ph / 2);
+    const gx = px + (pw - gridW) / 2;
+    const gy = py + 74;
+
+    this.colorBlocker.setSize(w, h);
+    if (this.colorBlocker.input && this.colorBlocker.input.hitArea) {
+      this.colorBlocker.input.hitArea.setSize(w, h);
+    }
+    const g = this.colorBg;
+    g.clear();
+    g.fillStyle(0x04051a, 0.78);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 6, pw, ph, 16);
+    g.fillStyle(0x0d0f2e, 0.98);
+    g.fillRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(2, 0x9a6bff, 0.9);
+    g.strokeRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(1, 0x2ee6ff, 0.35);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+
+    this.colorTitle.setText(this.colorPick.title).setPosition(px + 16, py + 24);
+    const bs = 32;
+    this.colorClose.setSize(bs).setPos(px + pw - 14 - bs / 2, py + 24);
+
+    const gg = this.colorGridGfx;
+    gg.clear();
+    gg.fillStyle(0x03041a, 1);
+    gg.fillRoundedRect(gx - 5, gy - 5, gridW + 10, gridW + 10, 8);
+    for (let i = 0; i < PALETTE_256.length; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = gx + col * cell;
+      const y = gy + row * cell;
+      gg.fillStyle(PALETTE_256[i], 1);
+      gg.fillRect(x + 1, y + 1, Math.max(1, cell - 2), Math.max(1, cell - 2));
+      if (PALETTE_256[i] === this.colorPick.current) {
+        gg.lineStyle(Math.max(1.5, cell * 0.12), 0xffffff, 1);
+        gg.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+      }
+    }
+    const cur = this.colorPick.current;
+    const prevY = gy + gridW + 24;
+    gg.fillStyle(0x03041a, 0.9);
+    gg.fillRoundedRect(px + 16, prevY - 14, 28, 28, 6);
+    gg.fillStyle(cur, 1);
+    gg.fillRoundedRect(px + 18, prevY - 12, 24, 24, 5);
+    gg.lineStyle(2, 0xffffff, 0.8);
+    gg.strokeRoundedRect(px + 18, prevY - 12, 24, 24, 5);
+    this.colorPreviewLabel.setText(colorHex(cur)).setPosition(px + 52, prevY);
+
+    this.colorPick.gridX = gx;
+    this.colorPick.gridY = gy;
+    this.colorPick.cell = cell;
+    this.colorGridZone.setPosition(gx + gridW / 2, gy + gridW / 2).setSize(gridW, gridW);
+    if (this.colorGridZone.input && this.colorGridZone.input.hitArea) {
+      this.colorGridZone.input.hitArea.setSize(gridW, gridW);
+    }
+  }
+
+  pickColorAt(pointer) {
+    const p = this.colorPick;
+    if (!p || p.cell <= 0) return;
+    const col = Math.floor((pointer.x - p.gridX) / p.cell);
+    const row = Math.floor((pointer.y - p.gridY) / p.cell);
+    if (col < 0 || col > 15 || row < 0 || row > 15) return;
+    const color = PALETTE_256[row * 16 + col];
+    const cb = p.onPick;
+    this.closeColorPicker();
+    if (cb) cb(color);
+  }
+
   // ---------- layout ----------
 
   onResize(gameSize) {
@@ -1000,6 +1310,8 @@ export class MakerScene extends Phaser.Scene {
     this.refresh();
     if (this.creator) this.layoutCreator();
     if (this.angleOpen) this.refreshAnglePanel();
+    if (this.colorsOpen) this.refreshColorsPanel();
+    if (this.colorOpen) this.refreshColorPicker();
   }
 
   layoutBars(lay, area, strip) {
@@ -1024,7 +1336,7 @@ export class MakerScene extends Phaser.Scene {
 
     const btns = [
       this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear, this.btnExport,
-      this.btnSave, this.btnRotate, this.btnAngle, this.btnTables, this.btnPlay
+      this.btnSave, this.btnRotate, this.btnAngle, this.btnColors, this.btnTables, this.btnPlay
     ];
     const pad = 8;
     const bw = Math.min(42, (w - pad * 2) / btns.length - pad);
@@ -1162,7 +1474,10 @@ export class MakerScene extends Phaser.Scene {
   }
 
   fieldValue(b, f) {
-    return f.get ? f.get(b) : b[f.key] ?? 0;
+    if (f.get) return f.get(b);
+    if (b[f.key] !== undefined && b[f.key] !== null) return b[f.key];
+    if (f.key === 'color') return (BLOCK_TYPES[b.type] && BLOCK_TYPES[b.type].tint) ?? 0x2ee6ff;
+    return 0;
   }
 
   formatField(f, v) {
@@ -1216,9 +1531,9 @@ export class MakerScene extends Phaser.Scene {
 
     this.swatchRow.field = color;
     this.swatchRow.label.setVisible(!!color);
+    this.swatchRow.hex.setVisible(!!color);
     this.swatchRow.zones.forEach((z) => z.setVisible(!!color));
     if (color) this.swatchRow.label.setText(color.label);
-    this.swatchRow.colors = color ? color.colors : [];
 
     this.waveRow.label.setVisible(soundMode);
     this.waveGfx.setVisible(soundMode);
@@ -1292,22 +1607,19 @@ export class MakerScene extends Phaser.Scene {
       const f = this.swatchRow.field;
       const cy = py + 46 + numCount * ROW_H + 16;
       this.swatchRow.label.setPosition(px + 14, cy);
-      const startX = px + 104;
-      const avail = px + pw - 20 - startX;
-      const gap = Math.min(44, avail / this.swatchRow.zones.length);
-      const sw = Math.min(26, gap - 8);
-      this.swatchRow.zones.forEach((z, i) => {
-        const color = this.swatchRow.colors[i];
-        const x = startX + (i + 0.5) * gap;
-        z.setPosition(x, cy);
-        z.setSize(sw + 8, sw + 8);
-        if (z.input && z.input.hitArea) z.input.hitArea.setSize(sw + 8, sw + 8);
-        sg.fillStyle(color, 1);
-        sg.fillCircle(x, cy, sw / 2);
-        const active = this.fieldValue(b, f) === color;
-        sg.lineStyle(active ? 3 : 1.5, 0xffffff, active ? 1 : 0.45);
-        sg.strokeCircle(x, cy, sw / 2);
-      });
+      const val = this.fieldValue(b, f);
+      const sx = px + 104;
+      const avail = px + pw - 20 - sx;
+      const sw = Math.min(130, Math.max(64, avail - 78));
+      sg.fillStyle(val, 1);
+      sg.fillRoundedRect(sx, cy - 13, sw, 26, 8);
+      sg.lineStyle(2, 0xffffff, 0.85);
+      sg.strokeRoundedRect(sx, cy - 13, sw, 26, 8);
+      this.swatchRow.hex.setText(colorHex(val)).setPosition(sx + sw + 10, cy);
+      const zone = this.swatchRow.zones[0];
+      const zw = Math.min(avail, sw + 86);
+      zone.setPosition(sx + zw / 2, cy).setSize(zw, 34);
+      if (zone.input && zone.input.hitArea) zone.input.hitArea.setSize(zw, 34);
     }
 
     const wg = this.waveGfx;
@@ -1394,16 +1706,20 @@ export class MakerScene extends Phaser.Scene {
     haptic('tick');
   }
 
-  setSwatch(i) {
+  openBlockColorPicker() {
     const b = this.selectedBlock();
     const f = this.swatchRow.field;
     if (!b || !f) return;
-    const color = this.swatchRow.colors[i];
-    if (color === undefined) return;
-    this.pushUndo();
-    b[f.key] = color;
-    this.refresh();
-    haptic('tick');
+    const cur = this.fieldValue(b, f);
+    this.openColorPicker(f.label, cur, (color) => {
+      const blk = this.selectedBlock();
+      if (!blk) return;
+      this.pushUndo();
+      if (f.set) f.set(blk, color);
+      else blk[f.key] = color;
+      this.refresh();
+      haptic('tick');
+    });
   }
 
   // ---------- input ----------
@@ -1429,26 +1745,34 @@ export class MakerScene extends Phaser.Scene {
     const kb = this.input.keyboard;
     kb.on('keydown-R', () => this.rotateSelected());
     kb.on('keydown-C', () => {
-      if (!this.creator && !this.angleOpen) this.duplicateSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.duplicateSelected();
     });
     kb.on('keydown-DELETE', () => {
-      if (!this.creator && !this.angleOpen) this.deleteSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.deleteSelected();
     });
     kb.on('keydown-BACKSPACE', () => {
-      if (!this.creator && !this.angleOpen) this.deleteSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.deleteSelected();
     });
     kb.on('keydown-G', () => {
-      if (!this.creator && !this.angleOpen) this.toggleSnap();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.toggleSnap();
     });
     kb.on('keydown-T', () => this.toggleOrientation());
     kb.on('keydown-A', () => {
-      if (!this.creator && !this.angleOpen) this.openAnglePanel();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.openAnglePanel();
     });
     kb.on('keydown-L', () => this.openTables());
     kb.on('keydown-ENTER', () => {
-      if (!this.creator && !this.angleOpen) this.playTable();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.playTable();
     });
     kb.on('keydown-ESC', () => {
+      if (this.colorOpen) {
+        this.closeColorPicker();
+        return;
+      }
+      if (this.colorsOpen) {
+        this.closeColorsPanel();
+        return;
+      }
       if (this.angleOpen) {
         this.closeAnglePanel();
         return;
@@ -1467,7 +1791,7 @@ export class MakerScene extends Phaser.Scene {
     });
     kb.on('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        this.undo();
+        if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen) this.undo();
       }
     });
   }
@@ -1487,7 +1811,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   toggleOrientation() {
-    if (this.creator || this.angleOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
     const horizontal = !!(this.lay && this.lay.landscape);
     setOrientation(horizontal ? 'v' : 'h');
     this.onResize(this.scale.gameSize);
@@ -1515,7 +1839,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   onPointerDown(pointer) {
-    if (this.creator || this.angleOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
     if (!this.inTable(pt)) return;
 
@@ -1626,11 +1950,10 @@ export class MakerScene extends Phaser.Scene {
       this.toastMsg('Nothing to undo');
       return;
     }
-    const prevBg = this.layout.bg;
     this.layout = JSON.parse(this.undoStack.pop());
     if (typeof this.layout.bg !== 'string') this.layout.bg = null;
     this.selected = null;
-    if (this.layout.bg !== prevBg) this.applyBg();
+    this.applyTheme();
     this.refresh();
     haptic('tick');
   }
@@ -1661,7 +1984,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   rotateSelected() {
-    if (this.creator || this.angleOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
     const b = this.selectedBlock();
     if (!b) {
       this.toastMsg('Select a block first');
@@ -1737,7 +2060,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openTables() {
-    if (this.creator || this.angleOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen) return;
     setDraft(this.layout);
     haptic('tick');
     this.scene.start('Tables');
@@ -1751,7 +2074,7 @@ export class MakerScene extends Phaser.Scene {
   exportTemplatePng() {
     let canvas;
     try {
-      canvas = makeTableTemplateCanvas();
+      canvas = makeTableTemplateCanvas(this.theme || this.layout.colors);
     } catch (e) {
       this.toastMsg('Could not build the table template');
       return;

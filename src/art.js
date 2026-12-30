@@ -2,6 +2,7 @@
 // textures. Supersampled (2x) so it stays crisp on a phone screen.
 
 import { TABLE, WALL_DEFS, LANE_GATE } from './table.js';
+import { normalizeTableColors, colorHex, lightenColor } from './palette.js';
 
 function canvasOf(scene, key, w, h, draw) {
   if (scene.textures.exists(key)) return;
@@ -34,15 +35,16 @@ function tracePolyline(ctx, pts) {
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
 }
 
-function neonTubes(ctx, color, width, blur = 18) {
+function neonTubes(ctx, color, width, blur = 18, outline = null) {
   // outer bloom, then the tube, then a hot white core
-  glowStroke(ctx, (c) => c.arc(270, 270, 246, Math.PI, Math.PI * 2), color, width + 6, blur * 1.7);
-  glowStroke(ctx, (c) => c.arc(270, 270, 246, Math.PI, Math.PI * 2), color, width, blur);
+  const domeColor = outline !== null ? hex(outline) : color;
+  glowStroke(ctx, (c) => c.arc(270, 270, 246, Math.PI, Math.PI * 2), domeColor, width + 6, blur * 1.7);
+  glowStroke(ctx, (c) => c.arc(270, 270, 246, Math.PI, Math.PI * 2), domeColor, width, blur);
   glowStroke(ctx, (c) => c.arc(270, 270, 246, Math.PI, Math.PI * 2), '#ffffff', width * 0.35, 4);
 
   for (const def of WALL_DEFS) {
     if (!def.pts) continue;
-    const c = hex(def.color);
+    const c = outline !== null ? hex(outline) : hex(def.color);
     glowStroke(ctx, (g) => tracePolyline(g, def.pts), c, width + 5, blur * 1.5);
     glowStroke(ctx, (g) => tracePolyline(g, def.pts), c, width, blur);
     glowStroke(ctx, (g) => tracePolyline(g, def.pts), '#ffffff', width * 0.32, 3);
@@ -62,17 +64,26 @@ function ambientGlow(ctx, x, y, r, color, alpha) {
   ctx.restore();
 }
 
-export function makeTableBackdrop(scene) {
-  canvasOf(scene, 'table-bg', 1080, TABLE.H * 2, (ctx) => {
+export function backdropKeyFor(colors) {
+  const theme = normalizeTableColors(colors);
+  return `table-bg-${theme.outline === null ? 'classic' : theme.outline}-${theme.plunger}`;
+}
+
+export function makeTableBackdrop(scene, colors) {
+  const theme = normalizeTableColors(colors);
+  const key = backdropKeyFor(theme);
+  canvasOf(scene, key, 1080, TABLE.H * 2, (ctx) => {
     ctx.scale(2, 2);
-    drawBackdrop(ctx, null);
+    drawBackdrop(ctx, null, theme);
   });
+  return key;
 }
 
 // The playfield backdrop: either the built-in neon artwork or the player's
 // uploaded photo (cover-cropped into the 540 x 1920 playfield) with the neon
 // walls, drain and lane marks kept on top so the table still plays clearly.
-function drawBackdrop(ctx, photo) {
+function drawBackdrop(ctx, photo, colors) {
+  const theme = normalizeTableColors(colors);
   const W = TABLE.W;
   const H = TABLE.H;
   if (photo) {
@@ -188,7 +199,7 @@ function drawBackdrop(ctx, photo) {
   }
 
   // neon walls and rails
-  neonTubes(ctx, '#2ee6ff', 5, 16);
+  neonTubes(ctx, '#2ee6ff', 5, 16, theme.outline);
 
   // drain mouth at the bottom of the table
   ctx.save();
@@ -207,7 +218,8 @@ function drawBackdrop(ctx, photo) {
 
   // launch lane chevrons near the plunger
   ctx.save();
-  ctx.strokeStyle = 'rgba(255,179,60,0.55)';
+  ctx.strokeStyle = colorHex(theme.plunger);
+  ctx.globalAlpha = 0.6;
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   for (let i = 0; i < 4; i++) {
@@ -259,7 +271,8 @@ function drawBackdrop(ctx, photo) {
 // A transparent template of the empty table for drawing a custom background
 // in an art app: the fixed walls, flippers, plunger lane and lane gate are
 // outlined on a clear canvas at 2x the playfield resolution.
-export function makeTableTemplateCanvas() {
+export function makeTableTemplateCanvas(colors) {
+  const theme = normalizeTableColors(colors);
   const S = 2;
   const canvas = document.createElement('canvas');
   canvas.width = TABLE.W * S;
@@ -301,7 +314,7 @@ export function makeTableTemplateCanvas() {
 
   // fixed table walls: dome, sides, outlanes and launch lane
   for (const def of WALL_DEFS) {
-    const color = hex(def.color ?? 0x2ee6ff);
+    const color = theme.outline !== null ? colorHex(theme.outline) : hex(def.color ?? 0x2ee6ff);
     if (def.kind === 'arc') {
       const pts = [];
       for (let i = 0; i <= def.n; i++) {
@@ -320,11 +333,11 @@ export function makeTableTemplateCanvas() {
       [LANE_GATE.x1, LANE_GATE.y1],
       [LANE_GATE.x2, LANE_GATE.y2]
     ],
-    '#ffb31f',
+    colorHex(theme.plunger),
     4
   );
   ctx.fillStyle = '#0a1030';
-  ctx.strokeStyle = '#ffb31f';
+  ctx.strokeStyle = colorHex(theme.plunger);
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(LANE_GATE.x2, LANE_GATE.y2, 5, 0, Math.PI * 2);
@@ -336,7 +349,7 @@ export function makeTableTemplateCanvas() {
     const f = TABLE.flippers[side];
     const tipX = f.px + Math.cos(f.rest) * f.len;
     const tipY = f.py + Math.sin(f.rest) * f.len;
-    const color = side === 'L' ? '#2ee6ff' : '#ff3fb4';
+    const color = side === 'L' ? colorHex(theme.flipperL) : colorHex(theme.flipperR);
     ctx.save();
     ctx.strokeStyle = color;
     ctx.globalAlpha = 0.35;
@@ -372,26 +385,29 @@ export function makeTableTemplateCanvas() {
   ctx.lineTo(372, 1836);
   ctx.stroke();
   ctx.restore();
-  ctx.fillStyle = 'rgba(255,179,60,0.8)';
+  ctx.fillStyle = colorHex(theme.plunger);
+  ctx.globalAlpha = 0.8;
   ctx.fillRect(TABLE.lane.x0 + 8, TABLE.lane.restY - 8, TABLE.lane.x1 - TABLE.lane.x0 - 16, 8);
+  ctx.globalAlpha = 1;
 
   return canvas;
 }
 
 // Texture key for a background data URL, stable across scene restarts.
-function tableBgKey(bg) {
+function tableBgKey(bg, theme) {
   let h = 7;
   for (let i = 0; i < bg.length; i += 89) h = (h * 31 + bg.charCodeAt(i)) | 0;
-  return `table-bg-custom-${bg.length}-${h}`;
+  return `${backdropKeyFor(theme)}-custom-${bg.length}-${h}`;
 }
 
 // Returns the texture key to show now and, when a custom photo must still be
 // decoded, calls onReady(key) once its texture exists.
-export function applyTableBackdrop(scene, bg, onReady) {
-  makeTableBackdrop(scene);
-  if (!bg) return 'table-bg';
+export function applyTableBackdrop(scene, bg, onReady, colors) {
+  const theme = normalizeTableColors(colors);
+  const baseKey = makeTableBackdrop(scene, theme);
+  if (!bg) return baseKey;
 
-  const key = tableBgKey(bg);
+  const key = tableBgKey(bg, theme);
   if (scene.textures.exists(key)) {
     if (onReady) onReady(key);
     return key;
@@ -404,16 +420,16 @@ export function applyTableBackdrop(scene, bg, onReady) {
     canvas.height = TABLE.H * 2;
     const ctx = canvas.getContext('2d');
     ctx.scale(2, 2);
-    drawBackdrop(ctx, img);
+    drawBackdrop(ctx, img, theme);
     if (scene.textures.exists(key)) scene.textures.remove(key);
     scene.textures.addCanvas(key, canvas);
     if (onReady) onReady(key);
   };
   img.onerror = () => {
-    if (onReady) onReady('table-bg');
+    if (onReady) onReady(baseKey);
   };
   img.src = bg;
-  return 'table-bg';
+  return baseKey;
 }
 
 export const bumperTexKey = (b) => `bumper-${b.color.toString(16)}-${b.r}`;
@@ -615,7 +631,13 @@ export const flipperOrigin = (spec) => {
   };
 };
 
-export function makeFlipperTextures(scene) {
+export function flipperTexKey(side, color) {
+  return `flipper-${side}-${colorHex(color)}`;
+}
+
+export function makeFlipperTextures(scene, colors) {
+  const theme = normalizeTableColors(colors);
+  const keys = { L: '', R: '' };
   const draw = (key, spec, color, hot) => {
     const o = flipperOrigin(spec);
     const W = Math.ceil(o.w * 4);
@@ -717,6 +739,9 @@ export function makeFlipperTextures(scene) {
     });
   };
 
-  draw('flipper-l', TABLE.flippers.L, '#2ee6ff', '#d6fbff');
-  draw('flipper-r', TABLE.flippers.R, '#ff3fb4', '#ffd1ee');
+  keys.L = flipperTexKey('L', theme.flipperL);
+  keys.R = flipperTexKey('R', theme.flipperR);
+  draw(keys.L, TABLE.flippers.L, colorHex(theme.flipperL), colorHex(lightenColor(theme.flipperL, 0.62)));
+  draw(keys.R, TABLE.flippers.R, colorHex(theme.flipperR), colorHex(lightenColor(theme.flipperR, 0.62)));
+  return keys;
 }

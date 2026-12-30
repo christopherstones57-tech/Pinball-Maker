@@ -14,6 +14,7 @@ import {
 import { makeBallTextures } from '../ballart.js';
 import { BALLS, getBall, loadBallId, saveBallId } from '../balls.js';
 import { makeUiTextures } from '../uiart.js';
+import { normalizeTableColors, lightenColor, darkenColor } from '../palette.js';
 import { loadActiveLayout, getActiveTableId, getActiveTableName, loadHighScore, saveHighScore } from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
 import { BlockView } from '../blockview.js';
@@ -108,13 +109,14 @@ export class PlayScene extends Phaser.Scene {
 
   create() {
     this.layout = this.previewLayout || loadActiveLayout();
+    this.applyTheme();
 
     // Textures are generated once and kept by the game's texture manager.
-    makeTableBackdrop(this);
+    this.bgBaseKey = makeTableBackdrop(this, this.theme);
     makeBumperTextures(this, this.layout.blocks);
     makeBlockTextures(this, this.layout.blocks);
     makeBallTextures(this);
-    makeFlipperTextures(this);
+    this.flipperKeys = makeFlipperTextures(this, this.theme);
     makeUiTextures(this);
     registerIcons(
       this,
@@ -141,6 +143,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.buildTable();
     this.hud = new Hud(this);
+    this.hud.setTheme(this.theme);
     this.hud.onMaker = () => this.openMaker();
     this.hud.onRotate = () => this.toggleOrientation();
     this.hud.onBall = () => this.openBallPicker();
@@ -182,6 +185,14 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
+  applyTheme() {
+    this.theme = normalizeTableColors(this.layout && this.layout.colors);
+    this.plungerBase = this.theme.plunger;
+    this.plungerLight = lightenColor(this.theme.plunger, 0.5);
+    this.plungerDark = darkenColor(this.theme.plunger, 0.55);
+    if (this.hud) this.hud.setTheme(this.theme);
+  }
+
   makeAddGraphics() {
     const g = this.add.graphics();
     if (typeof g.setBlendMode === 'function') g.setBlendMode(ADD);
@@ -192,28 +203,32 @@ export class PlayScene extends Phaser.Scene {
     this.tableRoot = this.add.container(0, 0).setDepth(10);
     this.world = this.add.container(-270, -480);
     this.tableRoot.add(this.world);
-    const bg = this.add.image(TABLE.W / 2, TABLE.H / 2, 'table-bg').setDisplaySize(TABLE.W, TABLE.H);
+    const bg = this.add.image(TABLE.W / 2, TABLE.H / 2, this.bgBaseKey).setDisplaySize(TABLE.W, TABLE.H);
     this.bgImg = bg;
     this.world.add(bg);
     this.applyBg = () => {
       if (!this.bgImg || !this.bgImg.active) return;
-      const key = applyTableBackdrop(this, this.layout.bg, (k) => {
-        if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(k).setDisplaySize(TABLE.W, TABLE.H);
-      });
-      if (key !== 'table-bg' || !this.layout.bg) {
-        this.bgImg.setTexture(key).setDisplaySize(TABLE.W, TABLE.H);
-      }
+      const key = applyTableBackdrop(
+        this,
+        this.layout.bg,
+        (k) => {
+          if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(k).setDisplaySize(TABLE.W, TABLE.H);
+        },
+        this.theme
+      );
+      if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(key).setDisplaySize(TABLE.W, TABLE.H);
     };
     this.applyBg();
 
     // Animated, layered backdrop: drifting coloured light pools, parallax
     // dust, a moving glass sheen and streak reflections under the lights.
     this.bgOrbs = [];
+    const orbPurple = this.theme.outline ?? 0x9a6bff;
     const orbs = [
-      { x: 140, y: 420, color: 0x2ee6ff, size: 580, phase: 0.0 },
-      { x: 400, y: 540, color: 0xff3fb4, size: 540, phase: 1.7 },
-      { x: 170, y: 1260, color: 0x9a6bff, size: 620, phase: 3.1 },
-      { x: 380, y: 1440, color: 0xffb31f, size: 520, phase: 4.6 }
+      { x: 140, y: 420, color: this.theme.flipperL, size: 580, phase: 0.0 },
+      { x: 400, y: 540, color: this.theme.flipperR, size: 540, phase: 1.7 },
+      { x: 170, y: 1260, color: orbPurple, size: 620, phase: 3.1 },
+      { x: 380, y: 1440, color: this.theme.scoreboard, size: 520, phase: 4.6 }
     ];
     for (const o of orbs) {
       const img = this.add
@@ -266,7 +281,7 @@ export class PlayScene extends Phaser.Scene {
     for (const side of ['L', 'R']) {
       const spec = TABLE.flippers[side];
       const o = flipperOrigin(spec);
-      const key = side === 'L' ? 'flipper-l' : 'flipper-r';
+      const key = this.flipperKeys[side];
       const img = this.add
         .image(spec.px, spec.py, key)
         .setOrigin(o.x, 0.5)
@@ -1802,7 +1817,7 @@ export class PlayScene extends Phaser.Scene {
         yOff = 18;
         strength = 0.04 + flash * 0.35;
       } else if (shape === 'spinner') {
-        col = 0x4dffb8;
+        col = b.color ?? 0x4dffb8;
         w = 22;
         yOff = 18;
         strength = 0.04 + flash * 0.3;
@@ -1876,16 +1891,16 @@ export class PlayScene extends Phaser.Scene {
     const laneW = TABLE.lane.x1 - TABLE.lane.x0 - 12;
     const restTop = TABLE.lane.restY;
     const headY = restTop - 10 + sim.plunger * TABLE.lane.retract;
-    g.fillStyle(0xff7a1f, 0.55);
+    g.fillStyle(this.plungerBase, 0.55);
     g.fillRect(laneX, headY, laneW, restTop - headY + 4);
-    g.fillStyle(0xffc04d, 1);
+    g.fillStyle(this.plungerLight, 1);
     g.fillRect(laneX, headY, laneW, 7);
     g.fillStyle(0xffffff, 0.8);
     g.fillRect(laneX + 2, headY + 1.5, laneW - 4, 2);
     for (let i = 1; i <= 3; i++) {
       const yy = headY + 7 + i * 5;
       if (yy < restTop + 2) {
-        g.lineStyle(1.5, 0x6b4a1f, 0.9);
+        g.lineStyle(1.5, this.plungerDark, 0.9);
         g.lineBetween(laneX + 1, yy, laneX + laneW - 1, yy + 2);
       }
     }
@@ -1913,15 +1928,15 @@ export class PlayScene extends Phaser.Scene {
     const tipY = hingeY + gdx * gsg + gdy * gcg;
     g.lineStyle(8, 0x050718, 0.85);
     g.lineBetween(hingeX, hingeY, tipX, tipY);
-    g.lineStyle(4, 0xffb31f, 1);
+    g.lineStyle(4, this.plungerBase, 1);
     g.lineBetween(hingeX, hingeY, tipX, tipY);
-    g.lineStyle(1.5, 0xfff3b0, 0.9);
+    g.lineStyle(1.5, this.plungerLight, 0.9);
     g.lineBetween(hingeX, hingeY, tipX, tipY);
     g.fillStyle(0x0a1030, 1);
     g.fillCircle(hingeX, hingeY, 5.5);
-    g.lineStyle(2, 0xffb31f, 1);
+    g.lineStyle(2, this.plungerBase, 1);
     g.strokeCircle(hingeX, hingeY, 5.5);
-    g.fillStyle(0xfff3b0, 1);
+    g.fillStyle(this.plungerLight, 1);
     g.fillCircle(tipX, tipY, 2.6);
 
     // attract mode: moving light chase around the dome and walls

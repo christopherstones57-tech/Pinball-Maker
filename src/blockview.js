@@ -77,41 +77,44 @@ export class BlockView {
       this.parts.size = Math.max(art.w, art.h);
       this.glow = this.addGlow(0, 0, art.w * 1.1, art.h * 1.1, b.color ?? 0xff3fb4);
     } else if (b.type === 'targets') {
-      const up = makeTargetTexture(s, false);
-      const down = makeTargetTexture(s, true);
+      const tcol = b.color ?? 0xffb31f;
+      const up = makeTargetTexture(s, false, tcol);
+      const down = makeTargetTexture(s, true, tcol);
       this.targetKeys = { up: up.key, down: down.key };
       this.parts.targets = targetOffsets(b).map((off) => {
         const img = this.addImg(up.key, off, 0, up.w, up.h);
-        const glow = this.addGlow(off, 0, up.w * 1.3, up.h * 1.5, 0xffb31f);
+        const glow = this.addGlow(off, 0, up.w * 1.3, up.h * 1.5, tcol);
         return { img, glow };
       });
     } else if (b.type === 'spinner') {
-      const art = makeSpinnerTextures(s);
-      this.parts.frame = this.addImg('blk-spinner-frame', 0, 0, art.frameW, art.frameH);
-      this.parts.bar = this.addImg('blk-spinner-bar', 0, 0, art.barW, art.barH).setRotation(Math.PI / 2);
+      const scol = b.color ?? 0x4dffb8;
+      const art = makeSpinnerTextures(s, scol);
+      this.parts.frame = this.addImg(art.frameKey, 0, 0, art.frameW, art.frameH);
+      this.parts.bar = this.addImg(art.barKey, 0, 0, art.barW, art.barH).setRotation(Math.PI / 2);
       this.parts.barW = art.barW;
-      this.glow = this.addGlow(0, 0, 74, 74, 0x4dffb8);
+      this.glow = this.addGlow(0, 0, 74, 74, scol);
     } else if (b.type === 'rollover') {
-      const off = makeRolloverTexture(s, b.color, false);
+      const rcol = b.color ?? 0x9a6bff;
+      const off = makeRolloverTexture(s, rcol, false);
       this.parts.img = this.addImg(off.key, 0, 0, off.w, off.h);
-      this.glow = this.addGlow(0, 0, off.w * 1.2, off.h * 1.6, b.color);
+      this.glow = this.addGlow(0, 0, off.w * 1.2, off.h * 1.6, rcol);
     } else if (b.type === 'guide') {
       const art = makeGuideTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
-      this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, 0x2ee6ff);
+      this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, b.color ?? 0x2ee6ff);
     } else if (b.type === 'ramp') {
       const art = makeRampTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
-      this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, 0x2ee6ff);
+      this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, b.color ?? 0x2ee6ff);
     } else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') {
       const art = makeRailsTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
-      const glowColor = b.type === 'loopL' ? 0x2ee6ff : 0xff3fb4;
+      const glowColor = b.color ?? (b.type === 'loopL' ? 0x2ee6ff : 0xff3fb4);
       this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, glowColor);
     } else if (b.type === 'wall') {
       const art = makeWallTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h);
-      this.glow = this.addGlow(0, 0, art.w * 1.05, art.h * 2.4, 0xff3fb4);
+      this.glow = this.addGlow(0, 0, art.w * 1.05, art.h * 2.4, b.color ?? 0xff3fb4);
     } else if (b.type === 'light') {
       const art = makeLightTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h);
@@ -204,7 +207,7 @@ export class BlockView {
     } else if (kind === 'rollover') {
       const lit = rt ? rt.lit : false;
       if (this.parts.lit !== lit) {
-        const art = makeRolloverTexture(this.scene, b.color, lit);
+        const art = makeRolloverTexture(this.scene, this.block.color ?? 0x9a6bff, lit);
         this.parts.img.setTexture(art.key);
         this.parts.lit = lit;
       }

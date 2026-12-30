@@ -234,11 +234,12 @@ function colorField(label = 'COLOUR') {
   return { kind: 'color', key: 'color', label, colors: BUMPER_COLORS };
 }
 
-function railsLoopFields() {
+export function railsLoopFields() {
   return [
     num('loops', 'LOOPS', 1, 3, 1),
     num('radius', 'SIZE', 34, 80, 4),
     num('len', 'LEAD-IN', 40, 200, 10),
+    colorField(),
     angleField()
   ];
 }
@@ -271,7 +272,7 @@ export const BLOCK_TYPES = {
     tint: 0xff3fb4,
     rotatable: true,
     defaults: () => ({ rot: 0, scale: 1, kick: 780, points: 50, color: SLING_COLOR }),
-    fields: [angleField(), num('kick', 'KICK', 400, 1600, 50), num('points', 'POINTS', 10, 500, 10)],
+    fields: [angleField(), num('kick', 'KICK', 400, 1600, 50), num('points', 'POINTS', 10, 500, 10), colorField()],
     hit: (b, x, y, pad) => isSlingHit(b, x, y, pad),
     bounds: (b) => {
       const pts = slingPoints(b);
@@ -289,11 +290,12 @@ export const BLOCK_TYPES = {
     icon: 'rows-3',
     tint: 0xffb31f,
     rotatable: true,
-    defaults: () => ({ rot: 0, count: 3, points: 100, resetDelay: 2 }),
+    defaults: () => ({ rot: 0, count: 3, points: 100, resetDelay: 2, color: 0xffb31f }),
     fields: [
       num('count', 'COUNT', 1, 5, 1),
       num('points', 'POINTS', 10, 500, 10),
       num('resetDelay', 'RESET S', 0.5, 5, 0.5, { decimals: 1 }),
+      colorField(),
       angleField()
     ],
     hit: (b, x, y, pad) => {
@@ -320,8 +322,13 @@ export const BLOCK_TYPES = {
     icon: 'fan',
     tint: 0x4dffb8,
     rotatable: true,
-    defaults: () => ({ rot: 0, spinSpeed: 1, points: 50 }),
-    fields: [num('spinSpeed', 'SPIN', 0.5, 3, 0.25, { decimals: 2 }), num('points', 'POINTS', 10, 500, 10), angleField()],
+    defaults: () => ({ rot: 0, spinSpeed: 1, points: 50, color: 0x4dffb8 }),
+    fields: [
+      num('spinSpeed', 'SPIN', 0.5, 3, 0.25, { decimals: 2 }),
+      num('points', 'POINTS', 10, 500, 10),
+      colorField(),
+      angleField()
+    ],
     hit: (b, x, y, pad) => Math.hypot(x - b.x, y - b.y) <= SPINNER_RADIUS + pad,
     bounds: (b) => ({
       x: b.x - SPINNER_RADIUS,
@@ -355,7 +362,7 @@ export const BLOCK_TYPES = {
     icon: 'spline',
     tint: 0x2ee6ff,
     rotatable: true,
-    defaults: () => ({ rot: 0, len: 120, bend: 45 * DEG }),
+    defaults: () => ({ rot: 0, len: 120, bend: 45 * DEG, color: 0x2ee6ff }),
     fields: [
       num('len', 'LENGTH', 60, 220, 10),
       {
@@ -371,6 +378,7 @@ export const BLOCK_TYPES = {
           b.bend = v * DEG;
         }
       },
+      colorField(),
       angleField()
     ],
     hit: (b, x, y, pad) => {
@@ -396,8 +404,8 @@ export const BLOCK_TYPES = {
     icon: 'fence',
     tint: 0xff3fb4,
     rotatable: true,
-    defaults: () => ({ rot: 0, len: 120, bounce: 0.42 }),
-    fields: [num('len', 'LENGTH', 40, 240, 10), num('bounce', 'BOUNCE', 0.2, 1, 0.05, { decimals: 2 }), angleField()],
+    defaults: () => ({ rot: 0, len: 120, bounce: 0.42, color: 0xff3fb4 }),
+    fields: [num('len', 'LENGTH', 40, 240, 10), num('bounce', 'BOUNCE', 0.2, 1, 0.05, { decimals: 2 }), colorField(), angleField()],
     hit: (b, x, y, pad) => {
       const c = Math.cos(b.rot || 0);
       const s = Math.sin(b.rot || 0);
@@ -437,7 +445,7 @@ export const BLOCK_TYPES = {
     icon: 'route',
     tint: 0x2ee6ff,
     rotatable: true,
-    defaults: () => ({ rot: 0, len: 140, bend: 0, width: 44, bounce: 0.35 }),
+    defaults: () => ({ rot: 0, len: 140, bend: 0, width: 44, bounce: 0.35, color: 0x2ee6ff }),
     fields: [
       num('len', 'LENGTH', 80, 220, 10),
       {
@@ -455,6 +463,7 @@ export const BLOCK_TYPES = {
       },
       num('width', 'WIDTH', 28, 64, 4),
       num('bounce', 'RAILS', 0.2, 1, 0.05, { decimals: 2 }),
+      colorField(),
       angleField()
     ],
     hit: (b, x, y, pad) => {
@@ -481,7 +490,7 @@ export const BLOCK_TYPES = {
     icon: 'infinity',
     tint: 0xff3fb4,
     rotatable: true,
-    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90 }),
+    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90, color: 0xff3fb4 }),
     fields: railsLoopFields(),
     hit: railsHit,
     bounds: railsBounds
@@ -493,7 +502,7 @@ export const BLOCK_TYPES = {
     icon: 'rotate-ccw',
     tint: 0x2ee6ff,
     rotatable: true,
-    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90 }),
+    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90, color: 0x2ee6ff }),
     fields: railsLoopFields(),
     hit: railsHit,
     bounds: railsBounds
@@ -505,7 +514,7 @@ export const BLOCK_TYPES = {
     icon: 'rotate-cw',
     tint: 0xff3fb4,
     rotatable: true,
-    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90 }),
+    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90, color: 0xff3fb4 }),
     fields: railsLoopFields(),
     hit: railsHit,
     bounds: railsBounds
