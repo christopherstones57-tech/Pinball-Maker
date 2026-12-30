@@ -1828,6 +1828,7 @@ export class MakerScene extends Phaser.Scene {
     this.selectedDecal = null;
     setDraft(this.layout);
     this.refresh();
+    this.toastMsg('Picture deleted — Undo brings it back');
     haptic('tick');
   }
 
@@ -2963,7 +2964,11 @@ export class MakerScene extends Phaser.Scene {
 
   deleteSelected() {
     if (!this.selectedBlock()) {
-      this.toastMsg('Select a block first');
+      if (this.selectedDecalObj()) {
+        this.deleteDecal();
+        return;
+      }
+      this.toastMsg('Select a block or picture first');
       return;
     }
     this.pushUndo();

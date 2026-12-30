@@ -69,4 +69,4 @@ Arcade / Game Maker
 
 ## Controls
 - Play: Left / Right arrows, A / D, on-screen buttons or joystick for flippers; Space or joystick up for the plunger; controller LT / RT for flippers, A launches the ball, Y tilts the table; T rotates the table; P pause; R restart
-- Maker: M opens the Table Maker; L opens the Tables screen; tap palette blocks and tap the table to place, drag to move, tap a piece for settings, use the zoom dock, pinch or mouse wheel to zoom from 100% to 500%, drag empty table space to pan when zoomed in, press +/− or 0 to zoom or fit, use the top bar for undo, grid snap, background photo, PNG template export, save, tables and play
+- Maker: M opens the Table Maker; L opens the Tables screen; tap palette blocks and tap the table to place, drag to move, tap a piece or imported picture for settings, use the zoom dock, pinch or mouse wheel to zoom from 100% to 500%, drag empty table space to pan when zoomed in, press +/− or 0 to zoom or fit, press Delete or Backspace to remove the selected block or highlighted imported picture, use the top bar for undo, grid snap, background photo, PNG template export, save, tables and play
