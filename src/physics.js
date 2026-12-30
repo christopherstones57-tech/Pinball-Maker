@@ -110,8 +110,8 @@ export class PinballSim {
     this.plungerReleased = false;
 
     this.flippers = {
-      L: { ...TABLE.flippers.L, angle: TABLE.flippers.L.rest, active: false, angVel: 0 },
-      R: { ...TABLE.flippers.R, angle: TABLE.flippers.R.rest, active: false, angVel: 0 }
+      L: { ...TABLE.flippers.L, angle: TABLE.flippers.L.rest, active: false, angVel: 0, stuck: 0 },
+      R: { ...TABLE.flippers.R, angle: TABLE.flippers.R.rest, active: false, angVel: 0, stuck: 0 }
     };
 
     this.paused = false;
@@ -152,6 +152,8 @@ export class PinballSim {
     this.plungerReleased = false;
     this.flippers.L.active = false;
     this.flippers.R.active = false;
+    this.flippers.L.stuck = 0;
+    this.flippers.R.stuck = 0;
     for (const rt of this.rt) {
       rt.flash = 0;
       if (rt.targets) {
@@ -201,10 +203,10 @@ export class PinballSim {
     if (this.paused) return;
     this.time += dt;
 
-    let remaining = Math.min(dt, 0.05);
+    let remaining = Math.min(dt, 0.12);
     let guard = 0;
     const ball = this.ball;
-    while (remaining > 1e-6 && guard++ < 150) {
+    while (remaining > 1e-6 && guard++ < 240) {
       let speed = ball.active ? Math.hypot(ball.vx, ball.vy) : 0;
       if (ball.inLane && !this.plungerHeld && this.plunger > 0.04) {
         speed = Math.max(speed, 3300 * this.angleSpeed);
@@ -291,7 +293,7 @@ export class PinballSim {
     this.collideWalls(b);
     this.collideTargets(b);
     this.collideBumpers(b);
-    this.collideFlippers(b);
+    this.collideFlippers(b, dt);
     this.collideLaneGate(b);
     this.triggers(b);
     if (b.inLane) this.constrainLane(b);
@@ -536,21 +538,34 @@ export class PinballSim {
     });
   }
 
-  collideFlippers(b) {
+  collideFlippers(b, dt = 0) {
     for (const side of ['L', 'R']) {
       const f = this.flippers[side];
       const tipX = f.px + Math.cos(f.angle) * f.len;
       const tipY = f.py + Math.sin(f.angle) * f.len;
       const cp = closestPointOnSegment(b.x, b.y, f.px, f.py, tipX, tipY);
 
-      let nx = b.x - cp.x;
-      let ny = b.y - cp.y;
-      const d = Math.hypot(nx, ny);
+      let dx = b.x - cp.x;
+      let dy = b.y - cp.y;
+      const d = Math.hypot(dx, dy);
       const minD = BALL_R + f.r;
-      if (d >= minD || d < 1e-6) continue;
-
-      nx /= d;
-      ny /= d;
+      if (d >= minD) {
+        f.stuck = Math.max(0, (f.stuck || 0) - dt * 2);
+        continue;
+      }
+      let nx;
+      let ny;
+      if (d > 1e-6) {
+        nx = dx / d;
+        ny = dy / d;
+      } else {
+        nx = -Math.sin(f.angle);
+        ny = Math.cos(f.angle);
+        if (ny > 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+      }
       b.x = cp.x + nx * minD;
       b.y = cp.y + ny * minD;
 
@@ -564,6 +579,23 @@ export class PinballSim {
         const j = -(1 + e) * relN;
         b.vx += nx * j;
         b.vy += ny * j;
+      }
+
+      // Anti-stick: if the ball is balanced on the upper surface of a resting
+      // flipper, give it a small shove toward the tip so it rolls off instead
+      // of sitting there.
+      const speed = Math.hypot(b.vx, b.vy);
+      if (ny < -0.25 && !f.active && Math.abs(f.angVel) < 0.35 && speed < 55) {
+        f.stuck = (f.stuck || 0) + dt;
+        if (f.stuck > 0.14) {
+          const dirX = Math.cos(f.angle);
+          const dirY = Math.sin(f.angle);
+          b.vx += dirX * 90;
+          b.vy += dirY * 90 + 20;
+          f.stuck = 0;
+        }
+      } else {
+        f.stuck = Math.max(0, (f.stuck || 0) - dt * 2);
       }
     }
   }

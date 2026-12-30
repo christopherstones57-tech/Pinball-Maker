@@ -34,7 +34,8 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Restart: `R` or `Space` on Game Over
 
 **Features**
-- Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain
+- Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain (a resting flipper nudges a ball off so it never balances on top)
+- Game speed selector from 1 (slow) to 5 (very fast) on the start screen
 - HD neon 3D-styled art rendered in code, no external assets required
 - Neon bloom, reflections, particle sparks, chase light shows and screen shake
 - Full built-in block library with editable settings

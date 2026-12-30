@@ -39,6 +39,9 @@ const TOTAL_BALLS = 3;
 const CIRCLE_TEX_RING = 92 / 240; // ring radius as a fraction of texture size
 const JOY_STICK_RING = 88 / 240;
 const PLAYERS_KEY = 'pinballMaker.players.v1';
+const SPEED_KEY = 'pinballMaker.speed.v1';
+const SPEED_LABELS = { 1: 'SLOW', 2: 'STEADY', 3: 'NORMAL', 4: 'FAST', 5: 'VERY FAST' };
+const SPEED_SCALES = { 1: 0.5, 2: 0.75, 3: 1, 4: 1.5, 5: 2 };
 const ADD = Phaser.BlendModes.ADD;
 
 function loadPlayersPref() {
@@ -52,6 +55,23 @@ function loadPlayersPref() {
 function savePlayersPref(n) {
   try {
     window.localStorage.setItem(PLAYERS_KEY, String(n));
+  } catch (e) {
+    // storage unavailable
+  }
+}
+
+function loadSpeedPref() {
+  try {
+    const n = parseInt(window.localStorage.getItem(SPEED_KEY), 10);
+    return n >= 1 && n <= 5 ? n : 3;
+  } catch (e) {
+    return 3;
+  }
+}
+
+function saveSpeedPref(n) {
+  try {
+    window.localStorage.setItem(SPEED_KEY, String(n));
   } catch (e) {
     // storage unavailable
   }
@@ -95,6 +115,7 @@ export class PlayScene extends Phaser.Scene {
     this.pickerWasPaused = false;
     this.pickerCards = [];
     this.players = loadPlayersPref();
+    this.gameSpeed = loadSpeedPref();
     this.tableId = getActiveTableId();
     this.highScore = loadHighScore(this.tableId);
     this.attractPhase = 0;
@@ -717,6 +738,13 @@ export class PlayScene extends Phaser.Scene {
     this.startP1 = mkText(13, '#ffffff', '900').setText('1P');
     this.startP2 = mkText(13, '#ffffff', '900').setText('2P');
 
+    this.startSpeedLabel = mkText(10, '#8fa2ff').setText('SPEED').setOrigin(0, 0.5);
+    this.startSpeedBtns = [];
+    for (let n = 1; n <= 5; n++) {
+      this.startSpeedBtns.push(mkText(13, '#ffffff', '900').setText(String(n)));
+    }
+    this.startSpeedDesc = mkText(10, '#2ee6ff').setText('NORMAL');
+
     this.startPlayText = mkText(34, '#ffffff', '900').setText('PLAY').setShadow(0, 0, '#ff3fb4', 16, true, true);
     this.startHint = mkText(10, '#8fa2ff').setText('ENTER / A TO PLAY');
 
@@ -733,6 +761,9 @@ export class PlayScene extends Phaser.Scene {
       this.startPlayersLabel,
       this.startP1,
       this.startP2,
+      this.startSpeedLabel,
+      ...this.startSpeedBtns,
+      this.startSpeedDesc,
       this.startPlayText,
       this.startHint
     ]);
@@ -746,7 +777,10 @@ export class PlayScene extends Phaser.Scene {
     zone(-90, -48, 164, 64, () => this.openBallPicker());
     zone(48, 63, 66, 30, () => this.setPlayers(1));
     zone(116, 63, 66, 30, () => this.setPlayers(2));
-    zone(0, 154, 220, 76, () => this.startGame());
+    for (let n = 1; n <= 5; n++) {
+      zone(-84 + (n - 1) * 42, 111, 36, 30, () => this.setGameSpeed(n));
+    }
+    zone(0, 202, 220, 76, () => this.startGame());
 
     this.startAudioBg = this.add.image(0, 0, 'ui-chip').setInteractive({ useHandCursor: true }).setDepth(346);
     this.startAudioIcon = this.add.image(0, 0, 'icon-volume-2').setTint(0xffffff).setDepth(347);
@@ -771,7 +805,7 @@ export class PlayScene extends Phaser.Scene {
     g.fillRect(0, 0, w, 64);
     g.fillRect(0, h - 44, w, 44);
 
-    const s = Math.min((w - 16) / 360, (h - 16) / 470, 1.35);
+    const s = Math.min((w - 16) / 360, (h - 16) / 520, 1.35);
     this.startPanel.setPosition(w / 2, h / 2);
     this.startPanel.setScale(s);
 
@@ -787,8 +821,13 @@ export class PlayScene extends Phaser.Scene {
     this.startPlayersLabel.setPosition(-160, 63);
     this.startP1.setPosition(48, 63);
     this.startP2.setPosition(116, 63);
-    this.startPlayText.setPosition(0, 154);
-    this.startHint.setPosition(0, 214);
+    this.startSpeedLabel.setPosition(-160, 111);
+    for (let n = 1; n <= 5; n++) {
+      this.startSpeedBtns[n - 1].setPosition(-84 + (n - 1) * 42, 111);
+    }
+    this.startSpeedDesc.setPosition(138, 111);
+    this.startPlayText.setPosition(0, 202);
+    this.startHint.setPosition(0, 262);
 
     const cs = 40;
     this.startAudioBg.setPosition(w - 14 - cs / 2, 32).setDisplaySize(cs, cs);
@@ -812,6 +851,9 @@ export class PlayScene extends Phaser.Scene {
     this.startBallName.setText(this.ball.name);
     this.startBallName.setFontSize(11);
     if (this.startBallName.width > 88) this.startBallName.setFontSize(9);
+    this.startSpeedDesc.setText(SPEED_LABELS[this.gameSpeed] || 'NORMAL');
+    this.startSpeedDesc.setFontSize(10);
+    if (this.startSpeedDesc.width > 62) this.startSpeedDesc.setFontSize(8);
   }
 
   drawStartArt(time) {
@@ -890,19 +932,37 @@ export class PlayScene extends Phaser.Scene {
       g.strokeRoundedRect(bx - 30, 50, 60, 26, 13);
     }
 
+    // game speed choice
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(-172, 96, 344, 38, 12);
+    g.fillStyle(0x0a0c28, 0.86);
+    g.fillRoundedRect(-172, 92, 344, 38, 12);
+    g.lineStyle(1.5, 0x3d4388, 0.9);
+    g.strokeRoundedRect(-172, 92, 344, 38, 12);
+    for (let n = 1; n <= 5; n++) {
+      const bx = -84 + (n - 1) * 42;
+      const on = this.gameSpeed === n;
+      g.fillStyle(0x03041a, 0.85);
+      g.fillRoundedRect(bx - 18, 102, 36, 26, 13);
+      g.fillStyle(on ? 0x2ee6ff : 0x151a44, on ? 0.28 : 1);
+      g.fillRoundedRect(bx - 18, 98, 36, 26, 13);
+      g.lineStyle(on ? 2 : 1.5, on ? 0x2ee6ff : 0x4a4f8c, on ? 1 : 0.85);
+      g.strokeRoundedRect(bx - 18, 98, 36, 26, 13);
+    }
+
     // big pulsing Play button with extruded 3D sides
     g.lineStyle(10, 0xffb31f, 0.12 + 0.3 * pulse);
-    g.strokeRoundedRect(-110, 116, 220, 76, 38);
+    g.strokeRoundedRect(-110, 164, 220, 76, 38);
     g.fillStyle(0x03041a, 0.9);
-    g.fillRoundedRect(-110, 123, 220, 76, 38);
+    g.fillRoundedRect(-110, 171, 220, 76, 38);
     g.fillStyle(0x1a0f3c, 0.96);
-    g.fillRoundedRect(-110, 116, 220, 76, 38);
+    g.fillRoundedRect(-110, 164, 220, 76, 38);
     g.lineStyle(4, 0xff3fb4, 0.8 + pulse * 0.2);
-    g.strokeRoundedRect(-110, 116, 220, 76, 38);
+    g.strokeRoundedRect(-110, 164, 220, 76, 38);
     g.lineStyle(1.5, 0x2ee6ff, 0.55);
-    g.strokeRoundedRect(-103, 123, 206, 62, 31);
+    g.strokeRoundedRect(-103, 171, 206, 62, 31);
     g.lineStyle(2, 0xffffff, 0.16);
-    g.strokeRoundedRect(-96, 122, 192, 22, 11);
+    g.strokeRoundedRect(-96, 170, 192, 22, 11);
   }
 
   updateStartScreen(time, dt) {
@@ -936,6 +996,15 @@ export class PlayScene extends Phaser.Scene {
     this.players = n;
     savePlayersPref(n);
     haptic('tick');
+    this.updateStartScreen(this.time.now, 0);
+  }
+
+  setGameSpeed(n) {
+    if (this.gameSpeed === n) return;
+    this.gameSpeed = n;
+    saveSpeedPref(n);
+    haptic('tick');
+    this.refreshStartScreen();
     this.updateStartScreen(this.time.now, 0);
   }
 
@@ -1534,7 +1603,7 @@ export class PlayScene extends Phaser.Scene {
     this.sim.setFlipper('R', right);
     this.sim.plungerHeld = plunge && this.sim.ball.inLane;
 
-    this.sim.update(dt);
+    this.sim.update(dt * (SPEED_SCALES[this.gameSpeed] || 1));
     if (this.sim.plungerReleased) {
       this.sim.plungerReleased = false;
       playSfx('plunger');

@@ -14,6 +14,7 @@ Everything runs client-side with no build step: plain HTML, CSS, ES modules and 
 - **Neon show** — bloom, streak reflections and glass sheen on the playfield, sparks on bumper hits, a chase light show on start and jackpots, screen shake on hard hits, animated depth backdrop, and a one-way gate that stops the ball falling back to the plunger.
 - **Ball selector** — eight pinballs with their own HD looks and physics: steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow.
 - **Table angle** — set the incline from 3° to 10°; gravity and speeds scale so each angle plays differently, and the table tilts visibly in 3D-styled HD art.
+- **Game speed** — choose a speed from 1 to 5, slow to very fast, on the start screen.
 - **Sound effects** — every block, flipper, plunger, drain, bonus and game over is synthesized with Web Audio, with editable pitch, waveform, decay, sweep and noise per block plus master volume and mute.
 - **256-colour palette** — every block, custom block and table colour (left/right flippers, plunger, table outline and the dot-matrix scoreboard) can be picked from a 256-swatch colour grid.
 - **Table Maker** — a full block library with loop rails and left/right loop blocks, custom block creator, ramp builder, drag to place and move with grid snapping, duplicate, delete, undo, clear, Save and Play (instant live preview).
