@@ -13,7 +13,7 @@ Pinball Maker is a neon-lit HD pinball game and table builder in one.
 
 **Look and sound** are generated in code: 3D-styled glowing bumpers, flippers and cabinet with bloom, reflections and animated light shows, a one-way gate at the top of the plunger lane, an animated pixel scoreboard (bumpers firing, combo meter, lit lanes, multiball indicator, pixel equalizer), eight selectable pinballs with their own looks and physics (steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow), a table angle from 3° to 10° that changes how fast the ball plays, and synthesized sound effects for every block and event with editable per-block pitch, waveform, decay, sweep and noise plus master volume and mute.
 
-**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, pick a built-in backdrop (Stonkies Pinball or Neon Pinball) or import your own PNG/JPG background, keep every imported picture in My Backgrounds so any table can reuse it, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, and hit Play to preview instantly.
+**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, zoom from 100% to 500% with the on-screen zoom dock, pinch or mouse wheel and drag to pan for accurate placing, pick a built-in backdrop (Stonkies Pinball or Neon Pinball) or import your own PNG/JPG background, keep every imported picture in My Backgrounds so any table can reuse it, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, and hit Play to preview instantly.
 
 **Design custom blocks** in the block creator: pick a shape (bumper, target, wall, spinner or light), colour, glow, size, bounce, point value and sound, name it, and save it to your custom palette beside the built-ins.
 
@@ -42,6 +42,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - HD neon 3D-styled art rendered in code, no external assets required
 - Neon bloom, reflections, particle sparks, chase light shows and screen shake
 - Full built-in block library with editable settings
+- Maker zoom from 100% to 500% using the zoom dock, slider, pinch, mouse wheel or +/− keys, with drag-to-pan for accurate placement
 - Custom block creator with its own palette
 - Ramp builder, loop-the-loop rails and uphill loop ramps that carry the ball up and around a left or right loop
 - Up to 5 saved tables with thumbnail previews
@@ -68,4 +69,4 @@ Arcade / Game Maker
 
 ## Controls
 - Play: Left / Right arrows, A / D, on-screen buttons or joystick for flippers; Space or joystick up for the plunger; controller LT / RT for flippers, A launches the ball, Y tilts the table; T rotates the table; P pause; R restart
-- Maker: M opens the Table Maker; L opens the Tables screen; tap palette blocks and tap the table to place, drag to move, tap a piece for settings, use the top bar for undo, grid snap, background photo, PNG template export, save, tables and play
+- Maker: M opens the Table Maker; L opens the Tables screen; tap palette blocks and tap the table to place, drag to move, tap a piece for settings, use the zoom dock, pinch or mouse wheel to zoom from 100% to 500%, drag empty table space to pan when zoomed in, press +/− or 0 to zoom or fit, use the top bar for undo, grid snap, background photo, PNG template export, save, tables and play

@@ -73,6 +73,11 @@ const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const BAR_H = 50;
 const ROW_H = 30;
 const NUM_ROWS = 5;
+const ZOOM_MIN = 1;
+const ZOOM_MAX = 5;
+const ZOOM_STEP = 1.5;
+const ZOOM_DOCK_H = 62;
+const TAP_SLOP = 8;
 
 export class MakerScene extends Phaser.Scene {
   constructor() {
@@ -109,6 +114,12 @@ export class MakerScene extends Phaser.Scene {
     this.bgOpen = false;
     this.bgCards = [];
     this.bgThumbLoading = new Set();
+    this.zoomLevel = 1;
+    this.zoomSliderDrag = false;
+    this.zoomTrack = null;
+    this.touchPoints = new Map();
+    this.pinch = null;
+    this.pan = null;
   }
 
   create() {
@@ -123,7 +134,8 @@ export class MakerScene extends Phaser.Scene {
       this,
       [
         'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'rotate-ccw', 'grid-3x3',
-        'image-up', 'image-off', 'image-plus', 'download', 'palette', 'flag', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
+        'image-up', 'image-off', 'image-plus', 'download', 'palette', 'flag', 'x', 'check', 'layout-grid', 'gauge', 'volume-2',
+        'zoom-in', 'zoom-out', 'scan', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
       ],
       96,
       '#ffffff'
@@ -138,6 +150,7 @@ export class MakerScene extends Phaser.Scene {
     this.buildWorld();
     this.buildBars();
     this.buildPalette();
+    this.buildZoomDock();
     this.buildPanel();
     this.buildCreator();
     this.buildAnglePanel();
@@ -284,6 +297,109 @@ export class MakerScene extends Phaser.Scene {
     });
     this.palette.add(this.btnNew.container);
     this.customChips = [];
+  }
+
+  // Zoom controls for accurate placement: buttons, a slider, a reset-to-fit
+  // button and a live percentage, docked at the bottom of the Maker sidebar.
+  buildZoomDock() {
+    const D = 224;
+    this.zoomRoot = this.add.container(0, 0).setDepth(D);
+    this.zoomBg = this.add.graphics();
+    this.zoomSliderGfx = this.add.graphics();
+    this.zoomTitle = this.add
+      .text(0, 0, 'ZOOM', { fontFamily: SANS, fontSize: '9px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.zoomPct = this.add
+      .text(0, 0, '100%', { fontFamily: SANS, fontSize: '10px', fontStyle: '900', color: '#8fa2ff' })
+      .setOrigin(1, 0.5);
+    this.zoomRoot.add([this.zoomBg, this.zoomSliderGfx, this.zoomTitle, this.zoomPct]);
+
+    const mk = (icon, size, onTap) => {
+      const c = makeChipButton(this, { icon, size, depth: D + 1, onTap });
+      this.zoomRoot.add(c.container);
+      return c;
+    };
+    this.zoomReset = mk('scan', 20, () => this.resetZoom());
+    this.zoomOut = mk('zoom-out', 28, () => this.stepZoom(1 / ZOOM_STEP));
+    this.zoomIn = mk('zoom-in', 28, () => this.stepZoom(ZOOM_STEP));
+
+    this.zoomTrackZone = this.add.zone(0, 0, 10, 26).setInteractive({ useHandCursor: true });
+    this.zoomTrackZone.on('pointerdown', (pointer) => this.startZoomSlider(pointer));
+    this.zoomRoot.add(this.zoomTrackZone);
+    this.zoomTrack = null;
+  }
+
+  layoutZoomDock(sideW, h) {
+    if (!this.zoomRoot) return;
+    const boxX = 6;
+    const boxW = Math.max(110, sideW - 12);
+    const boxH = ZOOM_DOCK_H;
+    const boxY = h - 8 - boxH;
+    const g = this.zoomBg;
+    g.clear();
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(boxX, boxY + 4, boxW, boxH, 12);
+    g.fillStyle(0x0d0f2e, 0.97);
+    g.fillRoundedRect(boxX, boxY, boxW, boxH, 12);
+    g.lineStyle(1.5, 0x9a6bff, 0.75);
+    g.strokeRoundedRect(boxX, boxY, boxW, boxH, 12);
+    g.lineStyle(1, 0x2ee6ff, 0.25);
+    g.strokeRoundedRect(boxX + 3, boxY + 3, boxW - 6, boxH - 6, 10);
+
+    const row1Y = boxY + 17;
+    const row2Y = boxY + 44;
+    const pad = 8;
+    const resetS = 20;
+    const resetX = boxX + boxW - pad - resetS / 2;
+    this.zoomTitle.setPosition(boxX + pad, row1Y).setFontSize(boxW < 140 ? 8 : 9);
+    this.zoomReset.setSize(resetS).setPos(resetX, row1Y);
+    this.zoomPct.setPosition(resetX - resetS / 2 - 4, row1Y).setFontSize(boxW < 140 ? 9 : 10);
+
+    const zoomS = 28;
+    const outX = boxX + pad + zoomS / 2;
+    const inX = boxX + boxW - pad - zoomS / 2;
+    this.zoomOut.setSize(zoomS).setPos(outX, row2Y);
+    this.zoomIn.setSize(zoomS).setPos(inX, row2Y);
+
+    const x0 = outX + zoomS / 2 + 8;
+    const x1 = inX - zoomS / 2 - 8;
+    const zoneW = Math.max(20, x1 - x0 + 10);
+    this.zoomTrack = { x0, x1, y: row2Y, zoneW, zoneH: 28 };
+    this.zoomTrackZone.setPosition((x0 + x1) / 2, row2Y).setSize(zoneW, 28);
+    if (this.zoomTrackZone.input && this.zoomTrackZone.input.hitArea) {
+      this.zoomTrackZone.input.hitArea.setSize(zoneW, 28);
+    }
+    this.refreshZoomUi();
+  }
+
+  refreshZoomUi() {
+    if (!this.zoomRoot) return;
+    const z = this.zoomLevel ?? ZOOM_MIN;
+    const pct = Math.round(z * 100);
+    const zoomed = z > ZOOM_MIN + 0.001;
+    this.zoomPct.setText(`${pct}%`).setColor(zoomed ? '#2ee6ff' : '#8fa2ff');
+    this.zoomOut.setActive(z > ZOOM_MIN + 0.001);
+    this.zoomIn.setActive(z < ZOOM_MAX - 0.001);
+    this.zoomReset.setActive(zoomed);
+
+    const g = this.zoomSliderGfx;
+    g.clear();
+    if (!this.zoomTrack) return;
+    const { x0, x1, y } = this.zoomTrack;
+    const t = Math.max(0, Math.min(1, (z - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN)));
+    g.fillStyle(0x1c2250, 1);
+    g.fillRoundedRect(x0, y - 3, x1 - x0, 6, 3);
+    if (t > 0.01) {
+      g.fillStyle(0x2ee6ff, 0.9);
+      g.fillRoundedRect(x0, y - 3, Math.max(6, (x1 - x0) * t), 6, 3);
+    }
+    const kx = x0 + (x1 - x0) * t;
+    g.fillStyle(0x2ee6ff, 0.25);
+    g.fillCircle(kx, y, 10);
+    g.fillStyle(0x2ee6ff, 1);
+    g.fillCircle(kx, y, 7);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(kx, y, 2.5);
   }
 
   // Rebuild the custom-block chips from layout.customBlocks, beside the
@@ -1749,9 +1865,17 @@ export class MakerScene extends Phaser.Scene {
     };
     this.area = area;
     this.stripH = 0;
-    this.zoom = lay.landscape
+    this.fitZoom = lay.landscape
       ? Math.min(area.w / TABLE.H, area.h / TABLE.W)
       : Math.min(area.w / TABLE.W, area.h / TABLE.H);
+    this.zoomLevel = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, this.zoomLevel || ZOOM_MIN));
+    this.zoom = this.fitZoom * this.zoomLevel;
+
+    this.touchPoints.clear();
+    this.pinch = null;
+    this.pan = null;
+    this.drag = null;
+    this.zoomSliderDrag = false;
 
     const L = TABLE.H / 2 - 480;
     const rot = lay.rotation;
@@ -1761,10 +1885,12 @@ export class MakerScene extends Phaser.Scene {
     );
     this.tableRoot.setScale(this.zoom);
     this.tableRoot.setRotation(rot);
+    this.clampTableView();
 
     this.layoutBars(lay, area, 0);
     this.drawGrid();
     this.refresh();
+    this.refreshZoomUi();
     if (this.creator) this.layoutCreator();
     if (this.angleOpen) this.refreshAnglePanel();
     if (this.colorsOpen) this.refreshColorsPanel();
@@ -1821,19 +1947,30 @@ export class MakerScene extends Phaser.Scene {
     const spad = 8;
     const chipGap = 4;
     const cols = sideW >= 150 ? 4 : 3;
-    const size = Math.min(34, Math.floor((sideW - spad * 2 - chipGap * (cols - 1)) / cols));
+    const baseIdx = BUILTIN_KINDS.length;
+    const rowsBase = Math.ceil(baseIdx / cols);
+    const customCount = 1 + this.customChips.length;
+    const rowsCustom = Math.ceil(customCount / cols);
+    const dockTop = h - 8 - ZOOM_DOCK_H;
+    const availH = dockTop - sy - 4;
+    let size = Math.min(34, Math.floor((sideW - spad * 2 - chipGap * (cols - 1)) / cols));
+    const totalHeight = (s) => {
+      const cs = Math.min(s, 30);
+      return 10 + rowsBase * (s + chipGap) + 4 + rowsCustom * (cs + chipGap) + 22;
+    };
+    while (size > 20 && totalHeight(size) > availH) size--;
+    const csize = Math.min(size, 30);
+    const cell = size + chipGap;
+    const ccell = csize + chipGap;
     const gridW = size * cols + chipGap * (cols - 1);
     const gridX0 = (sideW - gridW) / 2 + size / 2;
-    const gridY0 = sy + 14 + size / 2;
-    const cell = size + chipGap;
+    const gridY0 = sy + 10 + size / 2;
     BUILTIN_KINDS.forEach((kind, i) => {
       this.chips[kind].setSize(size).setPos(gridX0 + (i % cols) * cell, gridY0 + Math.floor(i / cols) * cell);
     });
-    const baseIdx = BUILTIN_KINDS.length;
-    const csize = Math.min(size, 30);
-    const ccell = csize + chipGap;
-    const cgridX = (sideW - (csize * cols + chipGap * (cols - 1))) / 2 + csize / 2;
-    const cgridY = gridY0 + Math.ceil(baseIdx / cols) * cell + 6 + csize / 2;
+    const cgridW = csize * cols + chipGap * (cols - 1);
+    const cgridX = (sideW - cgridW) / 2 + csize / 2;
+    const cgridY = gridY0 + (rowsBase - 1) * cell + size / 2 + 4 + csize / 2;
     const placeCustom = (chip, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
@@ -1842,11 +1979,11 @@ export class MakerScene extends Phaser.Scene {
     placeCustom(this.btnNew, 0);
     this.customChips.forEach((c, i) => placeCustom(c.chip, i + 1));
 
-    const customRows = Math.ceil((1 + this.customChips.length) / cols);
-    const hintY = Math.min(h - 24, cgridY + (customRows - 1) * ccell + csize / 2 + 24);
+    const hintY = Math.min(dockTop - 12, cgridY + (rowsCustom - 1) * ccell + csize / 2 + 6 + 10);
     this.hintText.setPosition(sideW / 2, hintY);
     this.hintText.setFontSize(9);
     this.hintText.setWordWrapWidth(Math.max(80, sideW - 12));
+    this.layoutZoomDock(sideW, h);
     this.updatePalette();
   }
 
@@ -2236,16 +2373,20 @@ export class MakerScene extends Phaser.Scene {
     });
     this.input.on('pointermove', (pointer) => {
       if (this.angleSliderDrag) this.dragAngle(pointer);
+      else if (this.zoomSliderDrag) this.dragZoomSlider(pointer);
       else this.onPointerMove(pointer);
     });
-    this.input.on('pointerup', () => {
+    this.input.on('pointerup', (pointer) => {
       this.angleSliderDrag = false;
-      this.onPointerUp();
+      this.zoomSliderDrag = false;
+      this.onPointerUp(pointer);
     });
-    this.input.on('pointerupoutside', () => {
+    this.input.on('pointerupoutside', (pointer) => {
       this.angleSliderDrag = false;
-      this.onPointerUp();
+      this.zoomSliderDrag = false;
+      this.onPointerUp(pointer);
     });
+    this.input.on('wheel', (pointer, currentlyOver, deltaX, deltaY) => this.onWheel(pointer, deltaY));
 
     const kb = this.input.keyboard;
     kb.on('keydown-R', () => this.rotateSelected());
@@ -2303,10 +2444,170 @@ export class MakerScene extends Phaser.Scene {
       }
     });
     kb.on('keydown', (event) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      const key = (event.key || '').toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && key === 'z') {
         if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen && !this.bgOpen) this.undo();
+        return;
       }
+      if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
+      if (key === '+' || key === '=') this.stepZoom(ZOOM_STEP);
+      else if (key === '-' || key === '_') this.stepZoom(1 / ZOOM_STEP);
+      else if (key === '0') this.resetZoom();
     });
+  }
+
+  // ---------- zoom and pan ----------
+
+  pointerInArea(px, py) {
+    const a = this.area;
+    return !!a && px >= a.x && px <= a.x + a.w && py >= a.y && py <= a.y + a.h;
+  }
+
+  // Once the table is larger than the viewport it fills the viewport and pans
+  // within its bounds; on an axis where it still fits, it stays centred.
+  clampTableView() {
+    const a = this.area;
+    if (!a || !this.tableRoot) return;
+    const z = this.zoom;
+    const rot = this.tableRoot.rotation || 0;
+    const c = Math.abs(Math.cos(rot));
+    const s = Math.abs(Math.sin(rot));
+    const hw = (c * (TABLE.W / 2) + s * (TABLE.H / 2)) * z;
+    const hh = (s * (TABLE.W / 2) + c * (TABLE.H / 2)) * z;
+    const L = TABLE.H / 2 - 480;
+    let cx = this.tableRoot.x - Math.sin(rot) * z * L;
+    let cy = this.tableRoot.y + Math.cos(rot) * z * L;
+    const areaCx = a.x + a.w / 2;
+    const areaCy = a.y + a.h / 2;
+    if (hw * 2 <= a.w - 0.5) cx = areaCx;
+    else cx = Math.max(a.x + a.w - hw, Math.min(a.x + hw, cx));
+    if (hh * 2 <= a.h - 0.5) cy = areaCy;
+    else cy = Math.max(a.y + a.h - hh, Math.min(a.y + hh, cy));
+    this.tableRoot.setPosition(cx + Math.sin(rot) * z * L, cy - Math.cos(rot) * z * L);
+  }
+
+  // Zoom relative to the full-table fit (1 = whole table, 5 = 500%) while
+  // keeping the world point under the focal point (or a pinch anchor) in place.
+  setZoomLevel(level, focalX, focalY, anchorWorld = null) {
+    if (!this.lay || !this.area || !this.tableRoot || !Number.isFinite(level)) return;
+    const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, level));
+    const a = this.area;
+    const fx = focalX === undefined || focalX === null ? a.x + a.w / 2 : focalX;
+    const fy = focalY === undefined || focalY === null ? a.y + a.h / 2 : focalY;
+    const anchor = anchorWorld || this.screenToWorld(fx, fy);
+    this.zoomLevel = next;
+    this.zoom = this.fitZoom * next;
+    const rot = this.tableRoot.rotation || 0;
+    const c = Math.cos(rot);
+    const s = Math.sin(rot);
+    const lx = (anchor.x - TABLE.W / 2) * this.zoom;
+    const ly = (anchor.y - TABLE.H / 2) * this.zoom;
+    this.tableRoot.setScale(this.zoom);
+    this.tableRoot.setPosition(fx - (lx * c - ly * s), fy - (lx * s + ly * c));
+    this.clampTableView();
+    this.refreshZoomUi();
+  }
+
+  stepZoom(mult) {
+    if (!this.lay || !this.area || !this.tableRoot) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
+    const cur = this.zoomLevel;
+    let target = cur * mult;
+    target = mult > 1 ? Math.min(ZOOM_MAX, target) : Math.max(ZOOM_MIN, target);
+    target = Math.round(target * 100) / 100;
+    if (Math.abs(target - cur) < 0.005) {
+      this.toastMsg(mult > 1 ? 'Maximum zoom' : 'Full table view');
+      return;
+    }
+    this.setZoomLevel(target);
+    haptic('tick');
+  }
+
+  resetZoom() {
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
+    if (this.zoomLevel <= ZOOM_MIN + 0.001) return;
+    this.setZoomLevel(ZOOM_MIN);
+    haptic('tick');
+    this.toastMsg('Zoom reset');
+  }
+
+  startZoomSlider(pointer) {
+    if (!this.zoomTrack) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
+    this.zoomSliderDrag = true;
+    this.applyZoomSlider(pointer);
+  }
+
+  dragZoomSlider(pointer) {
+    if (!this.zoomSliderDrag) return;
+    this.applyZoomSlider(pointer);
+  }
+
+  applyZoomSlider(pointer) {
+    const t = this.zoomTrack;
+    if (!t || !pointer) return;
+    const f = Math.max(0, Math.min(1, (pointer.x - t.x0) / Math.max(1, t.x1 - t.x0)));
+    const next = Math.round((ZOOM_MIN + f * (ZOOM_MAX - ZOOM_MIN)) * 20) / 20;
+    if (Math.abs(next - this.zoomLevel) < 0.001) return;
+    this.setZoomLevel(next);
+  }
+
+  onWheel(pointer, deltaY) {
+    if (!pointer || !deltaY) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
+    if (!this.pointerInArea(pointer.x, pointer.y)) return;
+    const factor = Math.exp(-deltaY * 0.0015);
+    this.setZoomLevel(this.zoomLevel * factor, pointer.x, pointer.y);
+  }
+
+  panBy(dx, dy) {
+    if (!this.tableRoot) return;
+    this.tableRoot.x += dx;
+    this.tableRoot.y += dy;
+    this.clampTableView();
+  }
+
+  startPinch() {
+    if (!this.area || !this.lay) return;
+    const pts = Array.from(this.touchPoints.values()).slice(0, 2);
+    if (pts.length < 2) return;
+    const d0 = Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+    const mx = (pts[0].x + pts[1].x) / 2;
+    const my = (pts[0].y + pts[1].y) / 2;
+    this.pinch = {
+      ids: [pts[0].id, pts[1].id],
+      d0,
+      z0: this.zoomLevel,
+      anchor: this.screenToWorld(mx, my)
+    };
+    this.drag = null;
+    this.pan = null;
+    this.zoomSliderDrag = false;
+  }
+
+  updatePinch() {
+    if (!this.pinch) return;
+    const a = this.touchPoints.get(this.pinch.ids[0]);
+    const b = this.touchPoints.get(this.pinch.ids[1]);
+    if (!a || !b) {
+      this.pinch = null;
+      return;
+    }
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, this.pinch.z0 * (d / this.pinch.d0)));
+    this.setZoomLevel(next, mx, my, this.pinch.anchor);
+  }
+
+  placeBlockAtScreen(sx, sy) {
+    const pt = this.screenToWorld(sx, sy);
+    if (!this.inTable(pt)) return;
+    const p = this.clampToTable(Math.round(pt.x / GRID) * GRID, Math.round(pt.y / GRID) * GRID);
+    this.pushUndo();
+    this.addBlock(this.paletteKind, p);
+    this.mode = 'move';
+    this.refresh();
   }
 
   screenToWorld(px, py) {
@@ -2344,24 +2645,38 @@ export class MakerScene extends Phaser.Scene {
   }
 
   hitTest(pt) {
+    const pad = Math.max(2, 8 / (this.zoomLevel || 1));
     for (let i = this.layout.blocks.length - 1; i >= 0; i--) {
       const b = this.layout.blocks[i];
-      if (BLOCK_TYPES[b.type].hit(b, pt.x, pt.y, 8)) return i;
+      if (BLOCK_TYPES[b.type].hit(b, pt.x, pt.y, pad)) return i;
     }
     return -1;
   }
 
   onPointerDown(pointer) {
     if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
+    if (!pointer || !this.area) return;
+    if (!this.pointerInArea(pointer.x, pointer.y)) return;
+    const id = pointer.id ?? 0;
+    this.touchPoints.set(id, { id, x: pointer.x, y: pointer.y });
+    if (this.touchPoints.size >= 2) {
+      if (!this.pinch) this.startPinch();
+      return;
+    }
+
     const pt = this.screenToWorld(pointer.x, pointer.y);
     if (!this.inTable(pt)) return;
 
     if (this.mode === 'place') {
-      const p = this.clampToTable(Math.round(pt.x / GRID) * GRID, Math.round(pt.y / GRID) * GRID);
-      this.pushUndo();
-      this.addBlock(this.paletteKind, p);
-      this.mode = 'move';
-      this.refresh();
+      this.pan = {
+        pointerId: id,
+        startX: pointer.x,
+        startY: pointer.y,
+        lastX: pointer.x,
+        lastY: pointer.y,
+        moved: false,
+        tapAction: 'place'
+      };
       return;
     }
 
@@ -2370,8 +2685,9 @@ export class MakerScene extends Phaser.Scene {
     if (sel && sel.type === 'bumper') {
       const hx = sel.x + (sel.r + 18) * Math.SQRT1_2;
       const hy = sel.y + (sel.r + 18) * Math.SQRT1_2;
-      if (Math.hypot(pt.x - hx, pt.y - hy) < 28) {
-        this.drag = { kind: 'resize', snapshot: JSON.stringify(this.layout), pushed: false };
+      const handleR = Math.max(4, 24 / (this.zoomLevel || 1));
+      if (Math.hypot(pt.x - hx, pt.y - hy) < handleR) {
+        this.drag = { kind: 'resize', pointerId: id, snapshot: JSON.stringify(this.layout), pushed: false };
         return;
       }
     }
@@ -2385,6 +2701,7 @@ export class MakerScene extends Phaser.Scene {
         this.selectedDecal = d.id;
         this.drag = {
           kind: 'decal',
+          pointerId: id,
           id: d.id,
           dx: d.x - pt.x,
           dy: d.y - pt.y,
@@ -2392,6 +2709,21 @@ export class MakerScene extends Phaser.Scene {
           pushed: false
         };
         this.refresh();
+        return;
+      }
+      if (this.zoomLevel > ZOOM_MIN + 0.001) {
+        // Zoomed in, an empty-space drag pans the table; a plain tap clears
+        // the selection instead of clearing it the moment a pan starts.
+        const hadSelection = this.selected !== null || !!this.selectedDecal;
+        this.pan = {
+          pointerId: id,
+          startX: pointer.x,
+          startY: pointer.y,
+          lastX: pointer.x,
+          lastY: pointer.y,
+          moved: false,
+          tapAction: hadSelection ? 'deselect' : null
+        };
         return;
       }
       if (this.selected !== null || this.selectedDecal) {
@@ -2408,6 +2740,7 @@ export class MakerScene extends Phaser.Scene {
     const b = this.layout.blocks[hit];
     this.drag = {
       kind: 'move',
+      pointerId: id,
       dx: b.x - pt.x,
       dy: b.y - pt.y,
       snapshot: JSON.stringify(this.layout),
@@ -2426,7 +2759,35 @@ export class MakerScene extends Phaser.Scene {
   }
 
   onPointerMove(pointer) {
+    if (!pointer) return;
+    const id = pointer.id ?? 0;
+    const tracked = this.touchPoints.get(id);
+    if (tracked) {
+      tracked.x = pointer.x;
+      tracked.y = pointer.y;
+    }
+    if (this.pinch) {
+      this.updatePinch();
+      return;
+    }
+    if (this.pan) {
+      if (this.pan.pointerId !== id) return;
+      if (!this.pan.moved) {
+        if (Math.hypot(pointer.x - this.pan.startX, pointer.y - this.pan.startY) < TAP_SLOP) return;
+        this.pan.moved = true;
+        this.pan.lastX = pointer.x;
+        this.pan.lastY = pointer.y;
+        return;
+      }
+      const dx = pointer.x - this.pan.lastX;
+      const dy = pointer.y - this.pan.lastY;
+      this.pan.lastX = pointer.x;
+      this.pan.lastY = pointer.y;
+      if (dx || dy) this.panBy(dx, dy);
+      return;
+    }
     if (!this.drag) return;
+    if (this.drag.pointerId !== undefined && this.drag.pointerId !== id) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
     if (this.drag.kind === 'decal') {
       const d = this.selectedDecalObj();
@@ -2479,8 +2840,38 @@ export class MakerScene extends Phaser.Scene {
     }
   }
 
-  onPointerUp() {
+  onPointerUp(pointer) {
+    const id = pointer && pointer.id !== undefined ? pointer.id : null;
+    if (id !== null) this.touchPoints.delete(id);
+    if (this.pinch) {
+      if (id === null || this.pinch.ids.includes(id)) {
+        this.pinch = null;
+        this.drag = null;
+        this.pan = null;
+        this.updatePanel();
+        this.updateBar();
+      }
+      return;
+    }
+    if (this.pan) {
+      if (id !== null && this.pan.pointerId !== id) return;
+      const pan = this.pan;
+      this.pan = null;
+      if (!pan.moved) {
+        if (pan.tapAction === 'place') {
+          const sx = pointer && pointer.x !== undefined ? pointer.x : pan.startX;
+          const sy = pointer && pointer.y !== undefined ? pointer.y : pan.startY;
+          this.placeBlockAtScreen(sx, sy);
+        } else if (pan.tapAction === 'deselect') {
+          this.selected = null;
+          this.selectedDecal = null;
+          this.refresh();
+        }
+      }
+      return;
+    }
     if (this.drag) {
+      if (id !== null && this.drag.pointerId !== undefined && this.drag.pointerId !== id) return;
       this.drag = null;
       this.updatePanel();
       this.updateBar();

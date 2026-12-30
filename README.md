@@ -1,6 +1,6 @@
 # Pinball Maker
 
-Version 0.6.3
+Version 0.6.4
 
 A neon HD pinball game and table builder. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots and drain — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG background photo before previewing your table instantly.
 
@@ -20,9 +20,9 @@ Everything runs client-side with no build step: plain HTML, CSS, ES modules and 
 - **Missions** — set up to five hit-count missions per table in the Maker; finishing them all awards the jackpot.
 - **Sound effects** — every block, flipper, plunger, drain, bonus and game over is synthesized with Web Audio, with editable pitch, waveform, decay, sweep and noise per block plus master volume and mute.
 - **256-colour palette** — every block, custom block and table colour (left/right flippers, plunger, table outline and the dot-matrix scoreboard) can be picked from a 256-swatch colour grid.
-- **Table Maker** — a full block library with loop rails, uphill left/right loop ramps and left/right loop blocks, custom block creator, ramp builder, drag to place and move with grid snapping, duplicate, delete, undo, clear, Save and Play (instant live preview).
+- **Table Maker** — a full block library with loop rails, uphill left/right loop ramps and left/right loop blocks, custom block creator, ramp builder, zoom from 100% to 500% with on-screen buttons, a slider, pinch or mouse wheel, drag-to-pan when zoomed in for accurate placement, drag to place and move with grid snapping, duplicate, delete, undo, clear, Save and Play (instant live preview).
 - **Photo backgrounds** — pick a built-in neon pinball or Stonkies Pinball backdrop, or a PNG/JPG from the device; imported backgrounds are cover-cropped into the playfield with a dark veil so the neon walls and ball stay readable, saved to My Backgrounds so any table can reuse them, and kept with the active table. Import more pictures with the picture button and place, resize and rotate them onto the background. Export a transparent empty-table PNG template to draw over in GIMP or another art app, then import it back as the background.
-- **Controls** — left/right arrows or A/D (or on-screen buttons/joystick) for flippers; hold/release Space for the plunger; gamepad LT/RT flippers, A launch, Y tilt; M for the Maker; T rotate table; P/Esc pause; R restart. Touch and keyboard both work everywhere.
+- **Controls** — left/right arrows or A/D (or on-screen buttons/joystick) for flippers; hold/release Space for the plunger; gamepad LT/RT flippers, A launch, Y tilt; M for the Maker; T rotate table; P/Esc pause; R restart. In the Maker, use the zoom dock, pinch or mouse wheel to zoom, drag empty table space to pan when zoomed in, and press +/− or 0 to zoom or fit. Touch and keyboard both work everywhere.
 - **Responsive** — fits portrait phones, tablets and wide desktop windows, rotating the table in landscape.
 
 ## Project layout
