@@ -127,7 +127,7 @@ function drawThumbBlock(ctx, b, k) {
     ctx.lineWidth = 1.4;
     strokePath(ctx, localToWorld(b, left), k);
     strokePath(ctx, localToWorld(b, right), k);
-  } else if (visible === 'rails') {
+  } else if (visible === 'rails' || visible === 'loopL' || visible === 'loopR') {
     ctx.lineWidth = 1.6;
     strokePath(ctx, localToWorld(b, railsPath(b)), k);
   } else if (visible === 'rollover') {

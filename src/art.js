@@ -1,7 +1,7 @@
 // All artwork is drawn in code with the Canvas 2D API and registered as
 // textures. Supersampled (2x) so it stays crisp on a phone screen.
 
-import { TABLE, WALL_DEFS } from './table.js';
+import { TABLE, WALL_DEFS, LANE_GATE } from './table.js';
 
 function canvasOf(scene, key, w, h, draw) {
   if (scene.textures.exists(key)) return;
@@ -268,6 +268,128 @@ function drawBackdrop(ctx, photo) {
   ctx.lineWidth = 1.5;
   ctx.strokeRect(frameW, frameW, W - frameW * 2, H - frameW * 2);
   ctx.restore();
+}
+
+// A transparent template of the empty table for drawing a custom background
+// in an art app: the fixed walls, flippers, plunger lane and lane gate are
+// outlined on a clear canvas at 2x the playfield resolution.
+export function makeTableTemplateCanvas() {
+  const S = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = TABLE.W * S;
+  canvas.height = TABLE.H * S;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(S, S);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const strokeGuide = (pts, color, width) => {
+    const trace = () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    };
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = width + 3;
+    trace();
+    ctx.stroke();
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = width;
+    trace();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = Math.max(0.8, width * 0.32);
+    trace();
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  };
+
+  // faint dashed outline of the full 540 x 1920 playfield
+  ctx.save();
+  ctx.setLineDash([10, 6]);
+  ctx.strokeStyle = 'rgba(143,162,255,0.5)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, TABLE.W - 2, TABLE.H - 2);
+  ctx.restore();
+
+  // fixed table walls: dome, sides, outlanes and launch lane
+  for (const def of WALL_DEFS) {
+    const color = hex(def.color ?? 0x2ee6ff);
+    if (def.kind === 'arc') {
+      const pts = [];
+      for (let i = 0; i <= def.n; i++) {
+        const a = def.a0 + (def.a1 - def.a0) * (i / def.n);
+        pts.push([def.cx + Math.cos(a) * def.r, def.cy + Math.sin(a) * def.r]);
+      }
+      strokeGuide(pts, color, 4);
+    } else {
+      strokeGuide(def.pts.map((p) => [p[0], p[1]]), color, 4);
+    }
+  }
+
+  // one-way lane gate lever
+  strokeGuide(
+    [
+      [LANE_GATE.x1, LANE_GATE.y1],
+      [LANE_GATE.x2, LANE_GATE.y2]
+    ],
+    '#ffb31f',
+    4
+  );
+  ctx.fillStyle = '#0a1030';
+  ctx.strokeStyle = '#ffb31f';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(LANE_GATE.x2, LANE_GATE.y2, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // flippers at their resting position
+  for (const side of ['L', 'R']) {
+    const f = TABLE.flippers[side];
+    const tipX = f.px + Math.cos(f.rest) * f.len;
+    const tipY = f.py + Math.sin(f.rest) * f.len;
+    const color = side === 'L' ? '#2ee6ff' : '#ff3fb4';
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = f.r * 2 + 4;
+    ctx.beginPath();
+    ctx.moveTo(f.px, f.py);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = f.r * 2;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = f.r * 2 * 0.34;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#0a1030';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(f.px, f.py, f.r * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // drain line and plunger rest mark
+  ctx.save();
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = 'rgba(255,90,130,0.75)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(118, 1836);
+  ctx.lineTo(372, 1836);
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,179,60,0.8)';
+  ctx.fillRect(TABLE.lane.x0 + 8, TABLE.lane.restY - 8, TABLE.lane.x1 - TABLE.lane.x0 - 16, 8);
+
+  return canvas;
 }
 
 // Texture key for a background data URL, stable across scene restarts.

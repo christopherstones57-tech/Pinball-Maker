@@ -161,7 +161,8 @@ export function rampPaths(b) {
 }
 
 // The rails builder: a lead-in straight that turns into one or more chained
-// loop-the-loop rails.
+// loop-the-loop rails. LEFT LOOP mirrors the whole track so its loop curls to
+// the left of the anchor; the loop rails and RIGHT LOOP curl to the right.
 export function railsPath(b) {
   const len = b.len ?? 90;
   const R = b.radius ?? 46;
@@ -179,7 +180,27 @@ export function railsPath(b) {
       pts.push({ x: cx + Math.cos(a) * R, y: Math.sin(a) * R });
     }
   }
+  if (b.type === 'loopL') {
+    for (const p of pts) p.x = -p.x;
+  }
   return pts;
+}
+
+function railsHit(b, x, y, pad) {
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const lx = (x - b.x) * c + (y - b.y) * s;
+  const ly = -(x - b.x) * s + (y - b.y) * c;
+  return distToPolyline(lx, ly, railsPath(b)) <= 12 + pad;
+}
+
+function railsBounds(b) {
+  const pts = localToWorld(b, railsPath(b));
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
 }
 
 export function targetOffsets(b) {
@@ -211,6 +232,15 @@ function angleField() {
 
 function colorField(label = 'COLOUR') {
   return { kind: 'color', key: 'color', label, colors: BUMPER_COLORS };
+}
+
+function railsLoopFields() {
+  return [
+    num('loops', 'LOOPS', 1, 3, 1),
+    num('radius', 'SIZE', 34, 80, 4),
+    num('len', 'LEAD-IN', 40, 200, 10),
+    angleField()
+  ];
 }
 
 // Each type: palette icon, defaults, settings fields, rotation support and
@@ -446,28 +476,39 @@ export const BLOCK_TYPES = {
   },
 
   rails: {
-    label: 'RAILS',
-    short: 'RAILS',
+    label: 'LOOP RAILS',
+    short: 'LOOP RAILS',
     icon: 'infinity',
     tint: 0xff3fb4,
     rotatable: true,
     defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90 }),
-    fields: [num('loops', 'LOOPS', 1, 3, 1), num('radius', 'SIZE', 34, 80, 4), num('len', 'LEAD-IN', 40, 200, 10), angleField()],
-    hit: (b, x, y, pad) => {
-      const c = Math.cos(b.rot || 0);
-      const s = Math.sin(b.rot || 0);
-      const lx = (x - b.x) * c + (y - b.y) * s;
-      const ly = -(x - b.x) * s + (y - b.y) * c;
-      return distToPolyline(lx, ly, railsPath(b)) <= 12 + pad;
-    },
-    bounds: (b) => {
-      const pts = localToWorld(b, railsPath(b));
-      const xs = pts.map((p) => p.x);
-      const ys = pts.map((p) => p.y);
-      const x0 = Math.min(...xs);
-      const y0 = Math.min(...ys);
-      return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
-    }
+    fields: railsLoopFields(),
+    hit: railsHit,
+    bounds: railsBounds
+  },
+
+  loopL: {
+    label: 'LEFT LOOP',
+    short: 'LOOP L',
+    icon: 'rotate-ccw',
+    tint: 0x2ee6ff,
+    rotatable: true,
+    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90 }),
+    fields: railsLoopFields(),
+    hit: railsHit,
+    bounds: railsBounds
+  },
+
+  loopR: {
+    label: 'RIGHT LOOP',
+    short: 'LOOP R',
+    icon: 'rotate-cw',
+    tint: 0xff3fb4,
+    rotatable: true,
+    defaults: () => ({ rot: 0, loops: 1, radius: 46, len: 90 }),
+    fields: railsLoopFields(),
+    hit: railsHit,
+    bounds: railsBounds
   },
 
   custom: {
@@ -675,7 +716,7 @@ export function blockSegments(b) {
         segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, e: b.bounce ?? 0.35 });
       }
     }
-  } else if (b.type === 'rails') {
+  } else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') {
     const pts = localToWorld(b, railsPath(b));
     for (let i = 0; i + 1 < pts.length; i++) {
       segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, e: 0.35 });

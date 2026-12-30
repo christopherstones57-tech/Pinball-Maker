@@ -103,10 +103,11 @@ export class BlockView {
       const art = makeRampTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
       this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, 0x2ee6ff);
-    } else if (b.type === 'rails') {
+    } else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') {
       const art = makeRailsTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
-      this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, 0xff3fb4);
+      const glowColor = b.type === 'loopL' ? 0x2ee6ff : 0xff3fb4;
+      this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, glowColor);
     } else if (b.type === 'wall') {
       const art = makeWallTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h);
@@ -156,11 +157,28 @@ export class BlockView {
     const kind = b.type === 'custom' ? b.shape : b.type;
     const flash = rt ? rt.flash : 0;
     if (this.glow) {
+      const t = time || 0;
+      let ambient = 0;
       if (b.type === 'custom') {
-        this.glow.setAlpha(Math.min(1, 0.22 * (b.glow ?? 0.5) + 0.9 * flash));
-      } else {
-        this.glow.setAlpha(0.85 * flash);
+        ambient = 0.22 * (b.glow ?? 0.5);
+      } else if (kind === 'light') {
+        const blink = b.blink ?? 0;
+        const base = blink > 0 ? 0.45 + 0.55 * (0.5 + 0.5 * Math.sin((t / 1000) * blink * Math.PI * 2)) : 1;
+        ambient = 0.24 * base;
+      } else if (kind === 'bumper') {
+        ambient = 0.1 + 0.04 * Math.sin(t / 520 + b.x * 0.01);
+      } else if (kind === 'rollover') {
+        ambient = rt && rt.lit ? 0.32 : 0.06;
+      } else if (kind === 'sling') {
+        ambient = 0.08;
+      } else if (kind === 'spinner') {
+        ambient = 0.08 + 0.06 * Math.abs(Math.cos(rt ? rt.angle : 0));
+      } else if (kind === 'targets' || kind === 'target') {
+        ambient = 0.05;
+      } else if (kind === 'rails' || kind === 'loopL' || kind === 'loopR') {
+        ambient = 0.06;
       }
+      this.glow.setAlpha(Math.min(1, ambient + 0.9 * (flash || 0)));
     }
 
     if (kind === 'bumper') {

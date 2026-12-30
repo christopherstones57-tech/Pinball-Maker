@@ -737,9 +737,12 @@ export function makeRailsTexture(scene, b) {
   const loops = Math.max(1, Math.round(b.loops ?? 1));
   const radius = b.radius ?? 46;
   const len = b.len ?? 90;
-  const key = `blk-rails-${loops}-${radius}-${len}`;
+  const dir = b.type === 'loopL' ? -1 : 1;
+  const color = b.type === 'loopL' ? 0x2ee6ff : 0xff3fb4;
+  const col = hex(color);
+  const key = `blk-rails-${dir}-${color}-${loops}-${radius}-${len}`;
   const pts = railsPath(b);
-  const pad = 14;
+  const pad = 20;
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   const minX = Math.min(...xs) - pad;
@@ -748,10 +751,26 @@ export function makeRailsTexture(scene, b) {
   const h = Math.max(8, Math.max(...ys) - minY + pad);
   const local = pts.map((p) => ({ x: p.x - minX, y: p.y - minY }));
 
+  // two parallel rails offset either side of the track centre line
+  const railGap = 4;
+  const leftRail = [];
+  const rightRail = [];
+  for (let i = 0; i < local.length; i++) {
+    const prev = local[Math.max(0, i - 1)];
+    const next = local[Math.min(local.length - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const l = Math.hypot(dx, dy) || 1;
+    const nx = -dy / l;
+    const ny = dx / l;
+    leftRail.push({ x: local[i].x + nx * railGap, y: local[i].y + ny * railGap });
+    rightRail.push({ x: local[i].x - nx * railGap, y: local[i].y - ny * railGap });
+  }
+
   bake(scene, key, w, h, (ctx) => {
-    // dark bed under the rail
+    // dark bed under the track
     ctx.strokeStyle = 'rgba(10,8,34,0.9)';
-    ctx.lineWidth = 12;
+    ctx.lineWidth = 15;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -759,17 +778,30 @@ export function makeRailsTexture(scene, b) {
     for (let i = 1; i < local.length; i++) ctx.lineTo(local[i].x, local[i].y);
     ctx.stroke();
 
-    neonLine(ctx, local, '#ff3fb4', 5);
+    // cross ties between the two rails
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.5;
+    for (let i = 1; i < local.length; i += 2) {
+      ctx.beginPath();
+      ctx.moveTo(leftRail[i].x, leftRail[i].y);
+      ctx.lineTo(rightRail[i].x, rightRail[i].y);
+      ctx.stroke();
+    }
+
+    neonLine(ctx, leftRail, col, 2.6);
+    neonLine(ctx, rightRail, col, 2.6);
 
     // loop hubs
     for (let k = 0; k < loops; k++) {
-      const hx = len + (2 * k + 1) * radius - minX;
+      const hx = dir * (len + (2 * k + 1) * radius) - minX;
       const hy = -minY;
-      ctx.fillStyle = 'rgba(255,63,180,0.28)';
+      ctx.fillStyle = hex(color);
+      ctx.globalAlpha = 0.26;
       ctx.beginPath();
       ctx.arc(hx, hy, radius * 0.18, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#ffd1ee';
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = hex(lighten(color, 0.55));
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(hx, hy, radius * 0.18, 0, Math.PI * 2);
@@ -782,7 +814,7 @@ export function makeRailsTexture(scene, b) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#ff3fb4';
+      ctx.strokeStyle = col;
       ctx.lineWidth = 1.8;
       ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,0.9)';
@@ -810,7 +842,7 @@ export function makeBlockTextures(scene, blocks) {
       makeRolloverTexture(scene, b.color, true);
     } else if (b.type === 'guide') makeGuideTexture(scene, b);
     else if (b.type === 'ramp') makeRampTexture(scene, b);
-    else if (b.type === 'rails') makeRailsTexture(scene, b);
+    else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') makeRailsTexture(scene, b);
     else if (b.type === 'wall') makeWallTexture(scene, b);
     else if (b.type === 'light') makeLightTexture(scene, b);
   }

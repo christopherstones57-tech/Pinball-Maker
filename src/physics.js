@@ -6,7 +6,7 @@
 // the type needs (spinner angle, target up/down, rollover lit). The view
 // layer reads those states to draw the blocks.
 
-import { TABLE, TABLE_ANGLE, WALL_SEGMENTS } from './table.js';
+import { TABLE, TABLE_ANGLE, WALL_SEGMENTS, LANE_GATE } from './table.js';
 import {
   blockSegments,
   targetOffsets,
@@ -22,7 +22,7 @@ import {
 const GRAVITY = TABLE.gravity;
 const BALL_R = TABLE.ballR;
 const MAX_SPEED = TABLE.maxSpeed;
-const MAX_STEP = 1 / 120;
+const MAX_STEP = 1 / 240;
 const FLIPPER_SWING = 16;
 const LANE_REST_Y = TABLE.lane.restY - BALL_R;
 
@@ -202,8 +202,17 @@ export class PinballSim {
     this.time += dt;
 
     let remaining = Math.min(dt, 0.05);
-    while (remaining > 0) {
-      const step = Math.min(remaining, MAX_STEP);
+    let guard = 0;
+    const ball = this.ball;
+    while (remaining > 1e-6 && guard++ < 150) {
+      let speed = ball.active ? Math.hypot(ball.vx, ball.vy) : 0;
+      if (ball.inLane && !this.plungerHeld && this.plunger > 0.04) {
+        speed = Math.max(speed, 3300 * this.angleSpeed);
+      }
+      // Keep each substep shorter than half the ball's radius of travel so a
+      // fast shot can never tunnel through a thin wall, target or rail.
+      const limit = Math.min(MAX_STEP, (BALL_R * 0.45) / Math.max(120, speed));
+      const step = Math.min(remaining, limit);
       this.step(step);
       remaining -= step;
     }
@@ -283,6 +292,7 @@ export class PinballSim {
     this.collideTargets(b);
     this.collideBumpers(b);
     this.collideFlippers(b);
+    this.collideLaneGate(b);
     this.triggers(b);
     if (b.inLane) this.constrainLane(b);
     this.checkDrain(b);
@@ -316,11 +326,33 @@ export class PinballSim {
     const cp = closestPointOnSegment(b.x, b.y, seg.x1, seg.y1, seg.x2, seg.y2);
     let dx = b.x - cp.x;
     let dy = b.y - cp.y;
-    const d = Math.hypot(dx, dy);
-    if (d >= BALL_R || d < 1e-6) return;
+    let d = Math.hypot(dx, dy);
+    if (d >= BALL_R) return;
 
-    let nx = dx / d;
-    let ny = dy / d;
+    let nx;
+    let ny;
+    if (d > 1e-6) {
+      nx = dx / d;
+      ny = dy / d;
+    } else {
+      // Centre exactly on the line: use the segment's own normal instead of
+      // dividing by zero, so the ball bounces rather than slipping through.
+      const sdx = seg.x2 - seg.x1;
+      const sdy = seg.y2 - seg.y1;
+      const sl = Math.hypot(sdx, sdy) || 1;
+      nx = -sdy / sl;
+      ny = sdx / sl;
+      if (seg.nx !== undefined) {
+        if (nx * seg.nx + ny * seg.ny < 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+      } else if (b.vx * nx + b.vy * ny > 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      d = 0;
+    }
 
     if (seg.kick) {
       // the slingshot rubber: only the face toward the playfield kicks
@@ -533,6 +565,45 @@ export class PinballSim {
         b.vx += nx * j;
         b.vy += ny * j;
       }
+    }
+  }
+
+  // The one-way lever across the top of the plunger lane. A ball rising up
+  // the lane pushes it open and passes; a ball coming back down from the
+  // playfield bounces off the top of it instead of falling down the lane.
+  collideLaneGate(b) {
+    const g = LANE_GATE;
+    const sdx = g.x2 - g.x1;
+    const sdy = g.y2 - g.y1;
+    const side = sdx * (b.y - g.y1) - sdy * (b.x - g.x1);
+    if (side > 0 || b.vy <= 0) return;
+    const cp = closestPointOnSegment(b.x, b.y, g.x1, g.y1, g.x2, g.y2);
+    let dx = b.x - cp.x;
+    let dy = b.y - cp.y;
+    let d = Math.hypot(dx, dy);
+    if (d >= BALL_R) return;
+    let nx;
+    let ny;
+    if (d > 1e-6) {
+      nx = dx / d;
+      ny = dy / d;
+    } else {
+      const sl = Math.hypot(sdx, sdy) || 1;
+      nx = -sdy / sl;
+      ny = sdx / sl;
+      d = 0;
+    }
+    if (ny > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    b.x += nx * (BALL_R - d);
+    b.y += ny * (BALL_R - d);
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn < 0) {
+      const j = -(1 + 0.3 * this.bounceMul) * vn;
+      b.vx += nx * j;
+      b.vy += ny * j;
     }
   }
 

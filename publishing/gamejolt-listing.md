@@ -11,9 +11,9 @@ Pinball Maker is a neon-lit HD pinball game and table builder in one.
 
 **Play** a full-featured pinball table: launch the ball with the plunger, work the glowing flippers, and rack up points off flashing bumpers, slingshots, drop targets, spinners, rollover lanes and rails with loops. Each table opens with an animated attract-mode start screen showing its name, high score, chosen ball and table angle. Every table is two screens high with a camera that follows the ball (looking slightly ahead of it) as it travels the playfield. You get three balls, an animated pixel LED scoreboard with rolling digits and live feature lights, pause, and a Game Over screen with an instant Restart. Play vertically or rotate the table for horizontal play, with the built-in joystick, on-screen buttons, keyboard controls and gamepad support (LT / RT flippers, A launch, Y tilt).
 
-**Look and sound** are generated in code: 3D-styled glowing bumpers, flippers and cabinet, an animated pixel scoreboard (bumpers firing, combo meter, lit lanes, multiball indicator, pixel equalizer), eight selectable pinballs with their own looks and physics (steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow), a table angle from 3° to 10° that changes how fast the ball plays, and synthesized sound effects for every block and event with editable per-block pitch, waveform, decay, sweep and noise plus master volume and mute.
+**Look and sound** are generated in code: 3D-styled glowing bumpers, flippers and cabinet with bloom, reflections and animated light shows, a one-way gate at the top of the plunger lane, an animated pixel scoreboard (bumpers firing, combo meter, lit lanes, multiball indicator, pixel equalizer), eight selectable pinballs with their own looks and physics (steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow), a table angle from 3° to 10° that changes how fast the ball plays, and synthesized sound effects for every block and event with editable per-block pitch, waveform, decay, sweep and noise plus master volume and mute.
 
-**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, rails builder with loops and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, set a PNG or JPG background photo, and hit Play to preview instantly.
+**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, import it as the table background, and hit Play to preview instantly.
 
 **Design custom blocks** in the block creator: pick a shape (bumper, target, wall, spinner or light), colour, glow, size, bounce, point value and sound, name it, and save it to your custom palette beside the built-ins.
 
@@ -36,9 +36,10 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 **Features**
 - Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain
 - HD neon 3D-styled art rendered in code, no external assets required
+- Neon bloom, reflections, particle sparks, chase light shows and screen shake
 - Full built-in block library with editable settings
 - Custom block creator with its own palette
-- Ramp builder and rails builder with loop-the-loops
+- Ramp builder and loop-the-loop rails with left and right loop blocks
 - Up to 5 saved tables with thumbnail previews
 - Two-screens-high tables with a ball-following camera
 - Animated start screen for every table with high score and table angle
@@ -46,8 +47,10 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Table angle selector from 3° to 10° with visible tilt
 - Synthesized sound effects for every block and event, with per-block sound editor and master volume / mute
 - Animated pixel LED scoreboard with feature lights that react to play
+- One-way lane gate that stops the ball falling back to the plunger
+- Transparent empty-table PNG template export for drawing custom backgrounds
 - Vertical or horizontal play with joystick, touch and gamepad controls
-- Upload a PNG or JPG as the table background
+- Import a PNG or JPG as the table background
 - Responsive portrait / landscape layout
 - Runs in the browser and as a Windows desktop app
 
@@ -59,4 +62,4 @@ Arcade / Game Maker
 
 ## Controls
 - Play: Left / Right arrows, A / D, on-screen buttons or joystick for flippers; Space or joystick up for the plunger; controller LT / RT for flippers, A launches the ball, Y tilts the table; T rotates the table; P pause; R restart
-- Maker: M opens the Table Maker; L opens the Tables screen; tap palette blocks and tap the table to place, drag to move, tap a piece for settings, use the top bar for undo, grid snap, background photo, save, tables and play
+- Maker: M opens the Table Maker; L opens the Tables screen; tap palette blocks and tap the table to place, drag to move, tap a piece for settings, use the top bar for undo, grid snap, background photo, PNG template export, save, tables and play

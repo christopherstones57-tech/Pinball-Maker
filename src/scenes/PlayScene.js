@@ -1,7 +1,7 @@
 // The playable pinball table: physics, HD art, on-screen and keyboard flippers,
 // the plunger, the score HUD, and the game-over screen with restart.
 
-import { TABLE, TABLE_ANGLE } from '../table.js';
+import { TABLE, TABLE_ANGLE, LANE_GATE } from '../table.js';
 import { PinballSim } from '../physics.js';
 import { computeLayout, COARSE, setOrientation } from '../layout.js';
 import {
@@ -38,6 +38,7 @@ const TOTAL_BALLS = 3;
 const CIRCLE_TEX_RING = 92 / 240; // ring radius as a fraction of texture size
 const JOY_STICK_RING = 88 / 240;
 const PLAYERS_KEY = 'pinballMaker.players.v1';
+const ADD = Phaser.BlendModes.ADD;
 
 function loadPlayersPref() {
   try {
@@ -72,7 +73,17 @@ export class PlayScene extends Phaser.Scene {
     this.joyPointer = null;
     this.padPrev = { a: false, y: false };
     this.tiltOffset = 0;
+    this.tiltVel = 0;
     this.tiltCooldown = 0;
+    this.shakeAmp = 0;
+    this.shakeT = 0;
+    this.shakeDur = 0.25;
+    this.hitShakeCooldown = 0;
+    this.sparks = [];
+    this.jackpotCombo = 0;
+    this.jackpotTimer = 0;
+    this.jackpotCooldown = 0;
+    this.lightShow = null;
     this.pointerActions = new Map();
     this.launchedOnce = false;
     this.ballId = loadBallId();
@@ -85,6 +96,7 @@ export class PlayScene extends Phaser.Scene {
     this.tableId = getActiveTableId();
     this.highScore = loadHighScore(this.tableId);
     this.attractPhase = 0;
+    this.gateOpen = 0;
     this.audioPanelOpen = false;
     this.audioSliderDrag = false;
     this.audioWasPaused = false;
@@ -141,6 +153,14 @@ export class PlayScene extends Phaser.Scene {
     this.setupKeys();
     this.input.on('pointerdown', () => unlockAudio());
     this.input.keyboard.on('keydown', () => unlockAudio());
+    this.tiltOffset = 0;
+    this.tiltVel = 0;
+    this.shakeAmp = 0;
+    this.shakeT = 0;
+    this.jackpotCombo = 0;
+    this.jackpotTimer = 0;
+    this.jackpotCooldown = 0;
+    this.sparks.length = 0;
     this.audioUnsub = onAudioChange(() => this.applyAudioUi());
     this.applyAudioUi();
 
@@ -157,7 +177,14 @@ export class PlayScene extends Phaser.Scene {
       this.showStartScreen();
     } else {
       this.showBanner(`BALL ${TOTAL_BALLS - this.ballsLeft + 1}`);
+      this.startLightShow('start');
     }
+  }
+
+  makeAddGraphics() {
+    const g = this.add.graphics();
+    if (typeof g.setBlendMode === 'function') g.setBlendMode(ADD);
+    return g;
   }
 
   buildTable() {
@@ -177,6 +204,53 @@ export class PlayScene extends Phaser.Scene {
       }
     };
     this.applyBg();
+
+    // Animated, layered backdrop: drifting coloured light pools, parallax
+    // dust, a moving glass sheen and streak reflections under the lights.
+    this.bgOrbs = [];
+    const orbs = [
+      { x: 140, y: 420, color: 0x2ee6ff, size: 580, phase: 0.0 },
+      { x: 400, y: 540, color: 0xff3fb4, size: 540, phase: 1.7 },
+      { x: 170, y: 1260, color: 0x9a6bff, size: 620, phase: 3.1 },
+      { x: 380, y: 1440, color: 0xffb31f, size: 520, phase: 4.6 }
+    ];
+    for (const o of orbs) {
+      const img = this.add
+        .image(o.x, o.y, 'glow-white')
+        .setDisplaySize(o.size, o.size)
+        .setTint(o.color)
+        .setBlendMode(ADD)
+        .setAlpha(0.1);
+      this.world.add(img);
+      this.bgOrbs.push({ img, ...o });
+    }
+    this.bgFxGfx = this.makeAddGraphics();
+    this.world.add(this.bgFxGfx);
+
+    // Perimeter bulbs for the start / jackpot chase light show.
+    this.chaseBulbs = [];
+    const arcN = 15;
+    for (let k = 0; k <= arcN; k++) {
+      const a = Math.PI + (Math.PI * k) / arcN;
+      this.chaseBulbs.push({ x: 270 + Math.cos(a) * 232, y: 270 + Math.sin(a) * 232 });
+    }
+    for (let k = 0; k <= 12; k++) this.chaseBulbs.push({ x: 512, y: 300 + (k * 1300) / 12 });
+    for (let k = 1; k <= 6; k++) this.chaseBulbs.push({ x: 512 - (k * 456) / 7, y: 1880 });
+    for (let k = 0; k <= 12; k++) this.chaseBulbs.push({ x: 28, y: 1600 - (k * 1300) / 12 });
+
+    // Floating background dust motes that drift with parallax depth.
+    this.dust = [];
+    for (let i = 0; i < 40; i++) {
+      this.dust.push({
+        x: Math.random() * TABLE.W,
+        y: Math.random() * TABLE.H,
+        p: 0.15 + Math.random() * 0.4,
+        speed: 8 + Math.random() * 22,
+        size: 0.9 + Math.random() * 1.7,
+        color: [0x2ee6ff, 0xff3fb4, 0xffffff, 0xffb31f][i % 4],
+        phase: Math.random() * Math.PI * 2
+      });
+    }
 
     // Every block in the layout: bumpers, slingshots, drop targets, spinners,
     // rollover lanes, guides, walls and decorative lights.
@@ -200,14 +274,28 @@ export class PlayScene extends Phaser.Scene {
       this.flipperImgs[side] = img;
     }
 
-    // ball with a soft additive glow behind it
+    // ball with a soft additive bloom, glow and a reflection on the glass
+    this.ballBloom = this.add
+      .image(0, 0, 'glow-white')
+      .setDisplaySize(150, 150)
+      .setTint(0x7fe8ff)
+      .setBlendMode(ADD)
+      .setAlpha(0.1);
+    this.ballReflect = this.add
+      .image(0, 0, 'glow-white')
+      .setDisplaySize(60, 20)
+      .setTint(0x7fe8ff)
+      .setBlendMode(ADD)
+      .setAlpha(0.2);
     this.ballGlow = this.add
       .image(0, 0, 'glow-white')
       .setDisplaySize(76, 76)
       .setTint(0x7fe8ff)
-      .setBlendMode(Phaser.BlendModes.ADD)
+      .setBlendMode(ADD)
       .setAlpha(0.42);
     this.ballImg = this.add.image(0, 0, `ball-${this.ball.id}`).setDisplaySize(BALL_TEX_WORLD, BALL_TEX_WORLD);
+    this.world.add(this.ballBloom);
+    this.world.add(this.ballReflect);
     this.world.add(this.ballGlow);
     this.world.add(this.ballImg);
 
@@ -218,6 +306,12 @@ export class PlayScene extends Phaser.Scene {
       .setDisplaySize(26, 26)
       .setTint(0xffc04d);
     this.world.add(this.hintArrow);
+
+    // Additive effect layers: spark particles and the chase light show.
+    this.sparkGfx = this.makeAddGraphics();
+    this.world.add(this.sparkGfx);
+    this.lightShowGfx = this.makeAddGraphics();
+    this.world.add(this.lightShowGfx);
     this.hintLocked = false;
   }
 
@@ -858,6 +952,17 @@ export class PlayScene extends Phaser.Scene {
     this.startRoot.setVisible(true);
     this.startBlocker.input.enabled = true;
     this.camY = null;
+    this.sparks.length = 0;
+    this.lightShow = null;
+    this.tiltOffset = 0;
+    this.tiltVel = 0;
+    this.shakeAmp = 0;
+    this.shakeT = 0;
+    this.jackpotCombo = 0;
+    this.jackpotTimer = 0;
+    this.jackpotCooldown = 0;
+    if (this.sparkGfx) this.sparkGfx.clear();
+    if (this.lightShowGfx) this.lightShowGfx.clear();
     this.layoutStartScreen();
     this.updateStartScreen(this.time.now, 0);
   }
@@ -882,6 +987,7 @@ export class PlayScene extends Phaser.Scene {
     this.releaseJoystick();
     if (this.hud) this.hud.resetFeatures();
     this.refreshHud();
+    this.startLightShow('start');
     this.showBanner('BALL 1');
     haptic('impact');
   }
@@ -904,6 +1010,8 @@ export class PlayScene extends Phaser.Scene {
       this.ballGlow.setDisplaySize(gs, gs);
       this.ballGlowBase = def.glowAlpha ?? 0.42;
     }
+    if (this.ballBloom) this.ballBloom.setTint(def.glow ?? 0x7fe8ff);
+    if (this.ballReflect) this.ballReflect.setTint(def.glow ?? 0x7fe8ff);
     if (this.hud && this.hud.setBallTint) this.hud.setBallTint(def.glow ?? 0x7fe8ff);
     if (this.startBallImg) this.refreshStartScreen();
     this.trail = [];
@@ -1396,19 +1504,305 @@ export class PlayScene extends Phaser.Scene {
     this.tiltCooldown = 0.35;
     const side = Math.random() < 0.5 ? -1 : 1;
     this.sim.nudge(side);
-    this.tiltOffset = 0.045 * side;
+    this.tiltVel += side * 0.8;
+    this.addShake(2.4, 0.22);
     haptic('impact');
+  }
+
+  // ---------- presentation effects ----------
+
+  addShake(px, dur = 0.2) {
+    if (px <= 0) return;
+    if (this.shakeT > 0) {
+      const remain = this.shakeAmp * (this.shakeT / Math.max(0.05, this.shakeDur));
+      if (px < remain) return;
+    }
+    this.shakeAmp = px;
+    this.shakeT = dur;
+    this.shakeDur = Math.max(0.05, dur);
+  }
+
+  startLightShow(kind = 'jackpot') {
+    const start = kind === 'start';
+    let offset = 0;
+    const bulbs = this.chaseBulbs;
+    if (bulbs && bulbs.length) {
+      if (start) {
+        // Begin near the launch lane so the chase is on screen from the start.
+        let bestD = Infinity;
+        for (let i = 0; i < bulbs.length; i++) {
+          const d = Math.abs(bulbs[i].x - 512) + Math.abs(bulbs[i].y - 1880) * 0.5;
+          if (d < bestD) {
+            bestD = d;
+            offset = i;
+          }
+        }
+      } else {
+        const cy = this.camY ?? TABLE.H / 2;
+        const half = this.viewHalf ?? TABLE.H / 2;
+        let bestD = Infinity;
+        for (let i = 0; i < bulbs.length; i++) {
+          const b = bulbs[i];
+          const out = b.y >= cy - half && b.y <= cy + half ? 0 : 1000;
+          const d = out + Math.abs(b.y - cy);
+          if (d < bestD) {
+            bestD = d;
+            offset = i;
+          }
+        }
+      }
+    }
+    this.lightShow = {
+      kind,
+      t: 0,
+      dur: start ? 2.4 : 2.1,
+      speed: start ? 24 : 34,
+      offset
+    };
+  }
+
+  triggerJackpot() {
+    if (this.jackpotCooldown > 0 || this.state !== 'play') return;
+    this.jackpotCooldown = 3;
+    this.startLightShow('jackpot');
+    this.addShake(5.5, 0.45);
+    this.showBanner('JACKPOT!');
+    haptic('bumper');
+    const b = this.sim.ball;
+    if (b.active) this.spawnSparks(b.x, b.y, 0xfff3b0, 18, 560);
+    const cy = this.camY ?? TABLE.H / 2;
+    const half = this.viewHalf ?? TABLE.H / 2;
+    for (const view of this.blockViews) {
+      const bk = view.block;
+      const shape = bk.type === 'custom' ? bk.shape : bk.type;
+      if (shape !== 'bumper') continue;
+      if (bk.y < cy - half - 60 || bk.y > cy + half + 60) continue;
+      this.spawnSparks(bk.x, bk.y, bk.color ?? 0x2ee6ff, 7, 420);
+    }
+  }
+
+  spawnSparks(x, y, color = 0xfff3b0, count = 10, speed = 420) {
+    if (!this.sparks) this.sparks = [];
+    const cap = 90;
+    for (let i = 0; i < count && this.sparks.length < cap; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = speed * (0.35 + Math.random() * 0.85);
+      this.sparks.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - speed * 0.15,
+        life: 1,
+        decay: 1.6 + Math.random() * 1.6,
+        size: 1.4 + Math.random() * 2.2,
+        color: Math.random() < 0.35 ? 0xffffff : color
+      });
+    }
+  }
+
+  updateSparks(dt) {
+    const g = this.sparkGfx;
+    if (!g) return;
+    g.clear();
+    if (!this.sparks.length) return;
+    let w = 0;
+    for (let i = 0; i < this.sparks.length; i++) {
+      const p = this.sparks[i];
+      p.life -= dt * p.decay;
+      if (p.life <= 0) continue;
+      p.vy += 640 * dt;
+      const drag = Math.max(0, 1 - dt * 1.4);
+      p.vx *= drag;
+      p.vy *= drag;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      this.sparks[w++] = p;
+      const a = Math.min(1, p.life * 1.5);
+      g.fillStyle(p.color, a * 0.28);
+      g.fillCircle(p.x, p.y, p.size * 2.2);
+      g.fillStyle(p.color, a * 0.9);
+      g.fillCircle(p.x, p.y, p.size);
+      g.fillStyle(0xffffff, a * 0.8);
+      g.fillCircle(p.x, p.y, Math.max(0.6, p.size * 0.38));
+    }
+    this.sparks.length = w;
+  }
+
+  drawLightShow(dt) {
+    const g = this.lightShowGfx;
+    if (!g) return;
+    g.clear();
+    if (!this.lightShow) return;
+    const ls = this.lightShow;
+    ls.t += dt;
+    if (ls.t >= ls.dur) {
+      this.lightShow = null;
+      return;
+    }
+    const bulbs = this.chaseBulbs;
+    if (!bulbs || !bulbs.length) return;
+    const n = bulbs.length;
+    const fade = Math.min(1, (ls.dur - ls.t) / 0.45) * Math.min(1, ls.t / 0.12);
+    const colors = [0x2ee6ff, 0xff3fb4, 0xffb31f];
+    const drawChase = (head, count, dir, bright, colorOffset) => {
+      for (let i = 0; i < n; i++) {
+        const dist = dir > 0 ? ((head - i) % n + n) % n : ((i - head) % n + n) % n;
+        if (dist >= count) continue;
+        const p = 1 - dist / count;
+        const inten = p * p * fade * bright;
+        if (inten < 0.03) continue;
+        const pos = bulbs[i];
+        const col = colors[(i + colorOffset) % 3];
+        g.fillStyle(col, 0.16 * inten);
+        g.fillCircle(pos.x, pos.y, 12 + 10 * p);
+        g.fillStyle(col, 0.55 * inten);
+        g.fillCircle(pos.x, pos.y, 4.5 + 2 * p);
+        g.fillStyle(0xffffff, 0.7 * inten * p);
+        g.fillCircle(pos.x, pos.y, 1.5 + 1.4 * p);
+      }
+    };
+    drawChase(ls.offset + ls.t * ls.speed, 14, 1, 1, 0);
+    if (ls.kind === 'jackpot') {
+      drawChase(ls.offset + n - ls.t * ls.speed * 0.8, 10, -1, 0.8, 1);
+    }
+  }
+
+  drawPlayfieldFx(time, top, bottom) {
+    const g = this.bgFxGfx;
+    if (!g) return;
+    g.clear();
+    if (!this.bgOrbs || !this.dust) return;
+
+    // drifting coloured ambient light pools
+    const t = time * 0.001;
+    for (const o of this.bgOrbs) {
+      o.img.x = o.x + Math.sin(t * 0.35 + o.phase) * 36;
+      o.img.y = o.y + Math.cos(t * 0.28 + o.phase * 1.3) * 44;
+      o.img.setAlpha(0.075 + 0.045 * (0.5 + 0.5 * Math.sin(t * 0.9 + o.phase)));
+    }
+
+    // glass sheen sweeping slowly across the playfield
+    const sweepSpan = this.viewHalf ? this.viewHalf * 2 + 160 : TABLE.H;
+    const sweep = top + 80 + ((time * 0.085) % (sweepSpan + 720)) - 360;
+    g.fillStyle(0xbfe9ff, 0.034);
+    g.fillTriangle(120, sweep + 240, 230, sweep + 240, 410, sweep - 240);
+    g.fillTriangle(120, sweep + 240, 410, sweep - 240, 300, sweep - 240);
+    g.fillStyle(0xffffff, 0.03);
+    g.fillTriangle(200, sweep + 200, 260, sweep + 200, 395, sweep - 160);
+    g.fillTriangle(200, sweep + 200, 395, sweep - 160, 335, sweep - 160);
+
+    // parallax dust motes floating over the playfield
+    const camY = this.camY ?? TABLE.H / 2;
+    const half = this.viewHalf ?? TABLE.H / 2;
+    const topBase = camY - half - 60;
+    const dustSpan = half * 2 + 120;
+    for (const m of this.dust) {
+      let rel = m.y - camY * m.p - time * 0.001 * m.speed;
+      rel = ((rel % dustSpan) + dustSpan) % dustSpan;
+      const yy = topBase + rel;
+      const xx = m.x + Math.sin(time * 0.0007 + m.phase) * 16;
+      const tw = 0.5 + 0.5 * Math.sin(time * 0.0035 + m.phase);
+      g.fillStyle(m.color, 0.1 + tw * 0.22);
+      g.fillCircle(xx, yy, m.size);
+    }
+
+    // reflections of the glowing playfield elements on the glass
+    if (!this.layout || !this.sim) return;
+    const rt = this.sim.rt;
+    for (let i = 0; i < this.layout.blocks.length; i++) {
+      const b = this.layout.blocks[i];
+      if (b.y < top - 40 || b.y > bottom + 260) continue;
+      const r = rt[i];
+      const shape = b.type === 'custom' ? b.shape : b.type;
+      const flash = r ? r.flash : 0;
+      let col = 0x2ee6ff;
+      let w = 0;
+      let yOff = 16;
+      let strength = 0;
+      if (shape === 'bumper') {
+        col = b.color ?? 0x2ee6ff;
+        const rad = b.type === 'custom' ? (b.size ?? 30) : (b.r ?? 30);
+        w = rad * 1.25;
+        yOff = rad * 0.7;
+        strength = 0.11 + flash * 0.55;
+      } else if (shape === 'light') {
+        col = b.color ?? 0xffb31f;
+        w = (b.type === 'custom' ? (b.size ?? 10) : (b.size ?? 10)) * 2.6;
+        yOff = 12;
+        strength = 0.07 + flash * 0.45;
+      } else if (shape === 'rollover') {
+        col = b.color ?? 0x9a6bff;
+        w = 30;
+        yOff = 16;
+        strength = (r && r.lit ? 0.13 : 0.04) + flash * 0.35;
+      } else if (shape === 'sling') {
+        col = b.color ?? 0xff3fb4;
+        w = 46;
+        yOff = 26;
+        strength = 0.05 + flash * 0.4;
+      } else if (shape === 'targets' || shape === 'target') {
+        col = b.color ?? 0xffb31f;
+        w = 26;
+        yOff = 18;
+        strength = 0.04 + flash * 0.35;
+      } else if (shape === 'spinner') {
+        col = 0x4dffb8;
+        w = 22;
+        yOff = 18;
+        strength = 0.04 + flash * 0.3;
+      }
+      if (strength < 0.025) continue;
+      for (let k = 0; k < 4; k++) {
+        const a = strength * (0.46 - k * 0.1) * (1 - k * 0.14);
+        if (a <= 0.008) break;
+        const ww = Math.max(4, w * (1 - k * 0.18));
+        g.fillStyle(col, a);
+        g.fillRoundedRect(b.x - ww / 2, b.y + yOff + k * 9, ww, 4, 2);
+      }
+    }
   }
 
   renderWorld(time, dt) {
     const sim = this.sim;
 
-    // table tilt nudge easing back to level
-    if (this.tiltOffset !== 0) {
-      this.tiltOffset *= Math.exp(-dt * 9);
-      if (Math.abs(this.tiltOffset) < 0.0015) this.tiltOffset = 0;
+    // Smooth damped table tilt (spring-damper) settling back to level.
+    if (this.tiltOffset !== 0 || this.tiltVel !== 0) {
+      const springK = 130;
+      const springD = 8.5;
+      this.tiltVel += (-this.tiltOffset * springK - this.tiltVel * springD) * dt;
+      this.tiltOffset += this.tiltVel * dt;
+      this.tiltOffset = Math.max(-0.08, Math.min(0.08, this.tiltOffset));
+      if (Math.abs(this.tiltOffset) < 0.0004 && Math.abs(this.tiltVel) < 0.002) {
+        this.tiltOffset = 0;
+        this.tiltVel = 0;
+      }
     }
+    if (this.hitShakeCooldown > 0) this.hitShakeCooldown = Math.max(0, this.hitShakeCooldown - dt);
+    if (this.jackpotCooldown > 0) this.jackpotCooldown = Math.max(0, this.jackpotCooldown - dt);
+    if (this.jackpotTimer > 0) {
+      this.jackpotTimer -= dt;
+      if (this.jackpotTimer <= 0) {
+        this.jackpotTimer = 0;
+        this.jackpotCombo = 0;
+      }
+    }
+
     this.updateCamera(dt);
+    if (this.tiltOffset !== 0) this.tableRoot.x -= this.tiltOffset * 120;
+    if (this.shakeT > 0) {
+      this.shakeT = Math.max(0, this.shakeT - dt);
+      const p = this.shakeDur > 0 ? this.shakeT / this.shakeDur : 0;
+      const amp = this.shakeAmp * p;
+      if (amp > 0.02) {
+        this.tableRoot.x += Math.sin(time * 0.115) * amp + Math.sin(time * 0.27 + 1.3) * amp * 0.45;
+        this.tableRoot.y += Math.cos(time * 0.137 + 0.7) * amp + Math.sin(time * 0.31) * amp * 0.4;
+      }
+      if (this.shakeT <= 0) this.shakeAmp = 0;
+    }
+
+    const camY = this.camY ?? TABLE.H / 2;
+    const halfView = this.viewHalf ?? TABLE.H / 2;
+    this.drawPlayfieldFx(time, camY - halfView - 80, camY + halfView + 80);
 
     // blocks: hit flashes, spinner rotation, dropped targets, lit lanes
     this.blockViews.forEach((view, i) => view.update(sim.rt[i], time));
@@ -1440,6 +1834,40 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
+    // One-way gate lever across the top of the launch lane: the ball lifts it
+    // on the way out and it stops the ball dropping back to the plunger.
+    const gate = LANE_GATE;
+    const gb = sim.ball;
+    const gateHeld =
+      gb.active &&
+      gb.vy < -40 &&
+      gb.x > TABLE.lane.x0 - 24 &&
+      gb.x < TABLE.lane.x1 + 16 &&
+      gb.y > gate.y1 - 90 &&
+      gb.y < gate.y1 + 160;
+    this.gateOpen += ((gateHeld ? 1 : 0) - this.gateOpen) * Math.min(1, dt * 16);
+    const hingeX = gate.x2;
+    const hingeY = gate.y2;
+    const gdx = gate.x1 - hingeX;
+    const gdy = gate.y1 - hingeY;
+    const gang = this.gateOpen * 1.85;
+    const gcg = Math.cos(gang);
+    const gsg = Math.sin(gang);
+    const tipX = hingeX + gdx * gcg - gdy * gsg;
+    const tipY = hingeY + gdx * gsg + gdy * gcg;
+    g.lineStyle(8, 0x050718, 0.85);
+    g.lineBetween(hingeX, hingeY, tipX, tipY);
+    g.lineStyle(4, 0xffb31f, 1);
+    g.lineBetween(hingeX, hingeY, tipX, tipY);
+    g.lineStyle(1.5, 0xfff3b0, 0.9);
+    g.lineBetween(hingeX, hingeY, tipX, tipY);
+    g.fillStyle(0x0a1030, 1);
+    g.fillCircle(hingeX, hingeY, 5.5);
+    g.lineStyle(2, 0xffb31f, 1);
+    g.strokeCircle(hingeX, hingeY, 5.5);
+    g.fillStyle(0xfff3b0, 1);
+    g.fillCircle(tipX, tipY, 2.6);
+
     // attract mode: moving light chase around the dome and walls
     if (this.state === 'attract') {
       const t = this.attractPhase || 0;
@@ -1468,14 +1896,23 @@ export class PlayScene extends Phaser.Scene {
     }
     this.ballImg.setVisible(show).setPosition(b.x, b.y);
     this.ballGlow.setVisible(show).setPosition(b.x, b.y);
+    this.ballBloom.setVisible(show).setPosition(b.x, b.y);
+    this.ballReflect.setVisible(show).setPosition(b.x, b.y + 15);
     if (show) {
+      const spd = Math.hypot(b.vx, b.vy);
       const base = this.ballGlowBase ?? 0.42;
-      let alpha = base * 0.85 + Math.min(0.3, Math.hypot(b.vx, b.vy) / 6000);
+      let alpha = base * 0.85 + Math.min(0.3, spd / 6000);
       if (this.ball.id === 'neon') alpha += 0.12 * Math.sin(time / 140);
       this.ballGlow.setAlpha(Math.max(0, Math.min(0.95, alpha)));
+      this.ballBloom.setAlpha(
+        Math.max(0, Math.min(0.35, 0.08 + spd / 9000 + 0.025 * Math.sin(time / 320)))
+      );
+      this.ballReflect.setAlpha(0.16 + Math.min(0.12, spd / 11000));
       if (this.ball.id === 'rainbow') {
         const col = Phaser.Display.Color.HSVToRGB(((time % 2400) / 2400 + 0.3) % 1, 0.85, 1);
         this.ballGlow.setTint(col.color);
+        this.ballBloom.setTint(col.color);
+        this.ballReflect.setTint(col.color);
       }
     }
 
@@ -1515,12 +1952,17 @@ export class PlayScene extends Phaser.Scene {
         g.fillCircle(p.x, p.y, 1.5 + p.life * 3.5);
       }
     }
+
+    this.drawLightShow(dt);
+    this.updateSparks(dt);
   }
 
   onBumperHit(i) {
     const b = this.layout.blocks[i];
     this.addScore(b.points, b.x, b.y - 44, b.color);
     if (this.hud) this.hud.fireBumper(i, b.color);
+    this.spawnSparks(b.x, b.y, b.color ?? 0x2ee6ff, 14, 500);
+    this.addShake(1.8, 0.16);
     playBlockSound(b);
     haptic('bumper');
   }
@@ -1529,6 +1971,8 @@ export class PlayScene extends Phaser.Scene {
     const s = this.layout.blocks[i];
     this.addScore(s.points, s.x, s.y - 26, s.color ?? 0xff3fb4);
     if (this.hud) this.hud.fireBumper(i, s.color ?? 0xff3fb4);
+    this.spawnSparks(s.x, s.y, s.color ?? 0xff3fb4, 9, 400);
+    this.addShake(1.2, 0.14);
     playBlockSound(s, 0.8);
     haptic('tick');
   }
@@ -1539,6 +1983,7 @@ export class PlayScene extends Phaser.Scene {
     const rt = this.sim.rt[i];
     if (rt.targets && rt.targets.length > 1 && rt.targets.every((t) => !t.up)) {
       setTimeout(() => playSfx('bonus'), 110);
+      this.time.delayedCall(110, () => this.triggerJackpot());
     }
   }
 
@@ -1564,8 +2009,19 @@ export class PlayScene extends Phaser.Scene {
   onBlockCollision(i, power) {
     const b = this.layout.blocks[i];
     if (!b) return;
+    if (power > 600 && this.hitShakeCooldown <= 0) {
+      this.hitShakeCooldown = 0.16;
+      this.addShake(Math.min(4.2, (power - 500) / 200), 0.18);
+    }
     const shape = b.type === 'custom' ? b.shape : b.type;
-    if (shape === 'wall' || shape === 'guide' || shape === 'ramp' || shape === 'rails') {
+    if (
+      shape === 'wall' ||
+      shape === 'guide' ||
+      shape === 'ramp' ||
+      shape === 'rails' ||
+      shape === 'loopL' ||
+      shape === 'loopR'
+    ) {
       this.playBlockSfxThrottled(i, 90, Math.min(1, 0.45 + power / 1400));
     }
   }
@@ -1596,12 +2052,27 @@ export class PlayScene extends Phaser.Scene {
       ease: 'Cubic.easeOut',
       onComplete: () => t.destroy()
     });
+
+    // A fast run of scoring hits builds toward a jackpot.
+    if (this.state === 'play') {
+      this.jackpotCombo = this.jackpotTimer > 0 ? this.jackpotCombo + 1 : 1;
+      this.jackpotTimer = 2.6;
+      if (this.jackpotCombo >= 8) {
+        this.jackpotCombo = 0;
+        this.jackpotTimer = 0;
+        if (this.jackpotCooldown <= 0) {
+          playSfx('bonus');
+          this.triggerJackpot();
+        }
+      }
+    }
   }
 
   onDrain() {
     haptic('drain');
     playSfx('drain');
     if (this.hud) this.hud.ballDrained();
+    this.addShake(2.2, 0.22);
     this.trail = [];
     this.ballsLeft -= 1;
     this.refreshHud();

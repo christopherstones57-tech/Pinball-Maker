@@ -9,6 +9,7 @@ import { computeLayout, COARSE, setOrientation } from '../layout.js';
 import {
   makeTableBackdrop,
   applyTableBackdrop,
+  makeTableTemplateCanvas,
   makeBallTexture,
   makeFlipperTextures,
   flipperOrigin
@@ -84,8 +85,8 @@ export class MakerScene extends Phaser.Scene {
     registerIcons(
       this,
       [
-        'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'grid-3x3',
-        'image-up', 'image-off', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
+        'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'rotate-ccw', 'grid-3x3',
+        'image-up', 'image-off', 'download', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
       ],
       96,
       '#ffffff'
@@ -184,6 +185,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnSnap = mk('grid-3x3', () => this.toggleSnap(), true);
     this.btnBg = mk('image-up', () => this.pickBackground());
     this.btnBgClear = mk('image-off', () => this.clearBackground());
+    this.btnExport = mk('download', () => this.exportTemplatePng());
     this.btnSave = mk('save', () => this.saveTable());
     this.btnPlay = mk('play', () => this.playTable(), true);
     this.btnRotate = mk('rotate-cw', () => this.toggleOrientation());
@@ -1021,7 +1023,7 @@ export class MakerScene extends Phaser.Scene {
     g.fillRect(w / 2, barTop + BAR_H - 2, w / 2, 2);
 
     const btns = [
-      this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear,
+      this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear, this.btnExport,
       this.btnSave, this.btnRotate, this.btnAngle, this.btnTables, this.btnPlay
     ];
     const pad = 8;
@@ -1742,6 +1744,37 @@ export class MakerScene extends Phaser.Scene {
   }
 
   // ---------- background photo ----------
+
+  // Download a transparent PNG of the empty table (fixed walls, flippers, lane
+  // and gate) to draw a custom background over in an art app, then import it
+  // with the background button above.
+  exportTemplatePng() {
+    let canvas;
+    try {
+      canvas = makeTableTemplateCanvas();
+    } catch (e) {
+      this.toastMsg('Could not build the table template');
+      return;
+    }
+    let url;
+    try {
+      url = canvas.toDataURL('image/png');
+    } catch (e) {
+      this.toastMsg('Could not export the table PNG');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'pinball-maker-empty-table.png';
+    a.style.position = 'fixed';
+    a.style.left = '-9999px';
+    a.style.top = '0';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1000);
+    this.toastMsg('Empty table PNG exported — edit it, then import as background');
+    haptic('tick');
+  }
 
   pickBackground() {
     const input = document.createElement('input');

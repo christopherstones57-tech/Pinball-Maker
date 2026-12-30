@@ -128,6 +128,8 @@ const BLOCK_SFX_DEFAULTS = {
   light: { pitch: 1320, wave: 'sine', decay: 0.12, sweep: 120, noise: 0 },
   ramp: { pitch: 340, wave: 'triangle', decay: 0.1, sweep: 90, noise: 0.1 },
   rails: { pitch: 520, wave: 'triangle', decay: 0.14, sweep: 260, noise: 0.1 },
+  loopL: { pitch: 520, wave: 'triangle', decay: 0.14, sweep: 260, noise: 0.1 },
+  loopR: { pitch: 520, wave: 'triangle', decay: 0.14, sweep: 260, noise: 0.1 },
   custom: { pitch: 880, wave: 'sine', decay: 0.16, sweep: 320, noise: 0.02 }
 };
 

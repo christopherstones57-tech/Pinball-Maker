@@ -36,6 +36,15 @@ export const TABLE = {
   }
 };
 
+// One-way gate across the top of the launch lane: the ball pushes it open on
+// the way up and it stops the ball dropping back down to the plunger.
+export const LANE_GATE = {
+  x1: TABLE.lane.x0,
+  y1: TABLE.lane.top + 3,
+  x2: TABLE.lane.x1,
+  y2: TABLE.lane.top - 11
+};
+
 // Walls: the dome arc over the top, the left side and right outlane, the launch
 // lane walls, and the lower diagonals. Drawn from this list and collided from
 // WALL_SEGMENTS, so the art and the physics always agree.
