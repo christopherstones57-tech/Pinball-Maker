@@ -1801,10 +1801,10 @@ export class MakerScene extends Phaser.Scene {
     sg.fillStyle(0x9a6bff, 0.8);
     sg.fillRect(sideW - 2, sy, 2, h - sy);
 
-    const pad = 8;
+    const spad = 8;
     const chipGap = 4;
     const cols = sideW >= 150 ? 4 : 3;
-    const size = Math.min(34, Math.floor((sideW - pad * 2 - chipGap * (cols - 1)) / cols));
+    const size = Math.min(34, Math.floor((sideW - spad * 2 - chipGap * (cols - 1)) / cols));
     const gridW = size * cols + chipGap * (cols - 1);
     const startX = (sideW - gridW) / 2 + size / 2;
     const startY = sy + 14 + size / 2;
