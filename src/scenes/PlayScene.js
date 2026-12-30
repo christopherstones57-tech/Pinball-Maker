@@ -877,17 +877,17 @@ export class PlayScene extends Phaser.Scene {
     if (this.musicName.width > bw - 24) this.musicName.setFontSize(10);
     this.musicGenre.setPosition(bx + 12, mTop + 62).setText(ms.genre);
 
-    const cs = 32;
+    const mcs = 32;
     const cy2 = mTop + mH - 34;
-    this.musicPrevBg.setPosition(bx + 14 + cs / 2, cy2).setDisplaySize(cs, cs);
+    this.musicPrevBg.setPosition(bx + 14 + mcs / 2, cy2).setDisplaySize(mcs, mcs);
     this.musicPrevIcon
-      .setPosition(bx + 14 + cs / 2, cy2)
-      .setDisplaySize(cs * 0.56, cs * 0.56)
+      .setPosition(bx + 14 + mcs / 2, cy2)
+      .setDisplaySize(mcs * 0.56, mcs * 0.56)
       .setTint(ms.playing ? 0xffffff : 0x6a72b0);
-    this.musicNextBg.setPosition(bx + bw - 14 - cs / 2, cy2).setDisplaySize(cs, cs);
+    this.musicNextBg.setPosition(bx + bw - 14 - mcs / 2, cy2).setDisplaySize(mcs, mcs);
     this.musicNextIcon
-      .setPosition(bx + bw - 14 - cs / 2, cy2)
-      .setDisplaySize(cs * 0.56, cs * 0.56)
+      .setPosition(bx + bw - 14 - mcs / 2, cy2)
+      .setDisplaySize(mcs * 0.56, mcs * 0.56)
       .setTint(ms.playing ? 0xffffff : 0x6a72b0);
     const tw = bw - 105;
     const tx = bx + bw / 2;
