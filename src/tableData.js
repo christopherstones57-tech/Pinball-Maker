@@ -29,13 +29,7 @@ export function defaultLayout() {
     bg: null,
     angle: TABLE_ANGLE.default,
     customBlocks: [],
-    blocks: [
-      { type: 'bumper', x: 150, y: 400, r: 30, bounce: 0.55, points: 100, color: 0x2ee6ff },
-      { type: 'bumper', x: 344, y: 400, r: 30, bounce: 0.55, points: 100, color: 0xff3fb4 },
-      { type: 'bumper', x: 247, y: 285, r: 32, bounce: 0.55, points: 150, color: 0xffb31f },
-      { type: 'sling', x: 93.7, y: 1668, rot: 0, flip: false, scale: 1, kick: 780, points: 50, color: 0xff3fb4 },
-      { type: 'sling', x: 400.3, y: 1668, rot: 0, flip: true, scale: 1, kick: 780, points: 50, color: 0x2ee6ff }
-    ]
+    blocks: []
   };
 }
 

@@ -84,6 +84,7 @@ export class PlayScene extends Phaser.Scene {
     this.jackpotTimer = 0;
     this.jackpotCooldown = 0;
     this.lightShow = null;
+    this.zoomFactor = 1;
     this.pointerActions = new Map();
     this.launchedOnce = false;
     this.ballId = loadBallId();
@@ -952,6 +953,7 @@ export class PlayScene extends Phaser.Scene {
     this.startRoot.setVisible(true);
     this.startBlocker.input.enabled = true;
     this.camY = null;
+    this.zoomFactor = 1;
     this.sparks.length = 0;
     this.lightShow = null;
     this.tiltOffset = 0;
@@ -981,6 +983,7 @@ export class PlayScene extends Phaser.Scene {
     this.trail = [];
     this.launchedOnce = false;
     this.camY = null;
+    this.zoomFactor = 1;
     this.padPrev = { a: true, y: true };
     this.prevFlip = { L: false, R: false };
     this.sfxTimes.clear();
@@ -1223,10 +1226,10 @@ export class PlayScene extends Phaser.Scene {
 
     // The table is two screens high: fit its width to the play area and let
     // the camera scroll along its length following the ball.
-    this.zoom = lay.rotation ? lay.area.h / TABLE.W : lay.area.w / TABLE.W;
-    this.tableRoot.setScale(this.zoom);
-    const span = lay.rotation ? lay.area.w : lay.area.h;
-    this.viewHalf = span / 2 / this.zoom;
+    this.baseZoom = lay.rotation ? lay.area.h / TABLE.W : lay.area.w / TABLE.W;
+    this.camSpan = lay.rotation ? lay.area.w : lay.area.h;
+    this.zoomFactor = 1;
+    this.applyZoom();
     this.camY = null;
     this.updateCamera(0);
 
@@ -1237,29 +1240,82 @@ export class PlayScene extends Phaser.Scene {
     if (this.state === 'attract' && this.startPanel) this.layoutStartScreen();
   }
 
+  applyZoom() {
+    if (!this.tableRoot || !this.baseZoom || !this.camSpan) return;
+    const z = this.baseZoom * this.zoomFactor;
+    this.zoom = z;
+    this.tableRoot.setScale(z);
+    this.viewHalf = Math.min(TABLE.H / 2, this.camSpan / 2 / z);
+  }
+
   // Scrolls the table so the camera sits ahead of the ball along its direction
   // of travel (with a downward bias so the flippers scroll into view early).
+  // The camera follows faster at speed, zooms out when the ball is very fast
+  // so both the ball and the flippers stay framed, and never lets the ball
+  // leave the visible play area.
   updateCamera(dt) {
     if (!this.lay) return;
     const area = this.lay.area;
     const b = this.sim.ball;
-    let target = TABLE.H - this.viewHalf;
+    const playing = this.state === 'play' && b.active;
+    const speed = playing ? Math.hypot(b.vx, b.vy) : 0;
+
+    // Dynamic zoom: pull back as the ball speeds up, ease back in when slow.
+    let zoomTarget = 1;
+    if (playing) {
+      const fast = Phaser.Math.Clamp((speed - 550) / 1350, 0, 1);
+      zoomTarget = 1 - fast * 0.42;
+    }
+    if (dt > 0) {
+      const zoomRate = zoomTarget < this.zoomFactor ? 9 : 3.2;
+      this.zoomFactor += (zoomTarget - this.zoomFactor) * (1 - Math.exp(-dt * zoomRate));
+    }
+    this.applyZoom();
+
+    const viewHalf = this.viewHalf;
+    const minY = viewHalf;
+    const maxY = TABLE.H - viewHalf;
+    let target = TABLE.H - viewHalf;
     if (this.state === 'attract') {
-      const minY = this.viewHalf;
-      const maxY = TABLE.H - this.viewHalf;
       if (minY >= maxY) target = TABLE.H / 2;
       else target = minY + (0.5 + 0.5 * Math.sin((this.attractPhase || 0) * 0.45)) * (maxY - minY);
     } else if (b.active) {
       const lead = 60 + Phaser.Math.Clamp(b.vy * 0.55, -260, 520);
       target = b.y + lead;
+
+      // When the ball is moving very fast, favour a camera position that
+      // frames the flippers as well as the ball whenever both can fit.
+      const flipperY = TABLE.flippers.L.py;
+      if (playing && speed > 800 && b.y < flipperY) {
+        const m = Math.min(70, viewHalf * 0.2);
+        const lo = Math.max(b.y + m - viewHalf, flipperY + m - viewHalf, minY);
+        const hi = Math.min(b.y - m + viewHalf, flipperY - m + viewHalf, maxY);
+        if (lo <= hi) target = Phaser.Math.Clamp(target, lo, hi);
+      }
     }
-    const minY = this.viewHalf;
-    const maxY = TABLE.H - this.viewHalf;
     if (minY >= maxY) target = TABLE.H / 2;
     else target = Phaser.Math.Clamp(target, minY, maxY);
 
     if (this.camY === null || this.camY === undefined) this.camY = target;
-    else this.camY += (target - this.camY) * (1 - Math.exp(-dt * 5.5));
+    else {
+      const follow = this.state === 'attract' ? 5.5 : 12 + Math.min(10, speed / 260);
+      this.camY += (target - this.camY) * (1 - Math.exp(-dt * follow));
+    }
+
+    // Hard guarantee: the ball stays inside the visible band, with a safety
+    // margin wherever the table bounds allow one.
+    if (playing) {
+      const safety = Math.min(60, viewHalf * 0.22);
+      const lo = Math.max(minY, b.y + safety - viewHalf);
+      const hi = Math.min(maxY, b.y - safety + viewHalf);
+      if (lo <= hi) {
+        this.camY = Phaser.Math.Clamp(this.camY, lo, hi);
+      } else {
+        const lo2 = Math.max(minY, b.y - viewHalf + 6);
+        const hi2 = Math.min(maxY, b.y + viewHalf - 6);
+        if (lo2 <= hi2) this.camY = Phaser.Math.Clamp(this.camY, lo2, hi2);
+      }
+    }
 
     const cx = area.x + area.w / 2;
     const cy = area.y + area.h / 2;

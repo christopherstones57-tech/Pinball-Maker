@@ -164,20 +164,6 @@ function drawBackdrop(ctx, photo) {
     ctx.fillStyle = sheen;
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
-
-    // playfield title in the middle of the table
-    ctx.save();
-    ctx.font = '900 34px -apple-system, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.shadowColor = '#ff3fb4';
-    ctx.shadowBlur = 22;
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.fillText('N E O N', 250, 1040);
-    ctx.font = '700 15px -apple-system, system-ui, sans-serif';
-    ctx.shadowColor = '#2ee6ff';
-    ctx.fillStyle = 'rgba(160,240,255,0.85)';
-    ctx.fillText('P I N B A L L', 250, 1064);
-    ctx.restore();
   }
 
   // glowing lane inserts along the dome (kept for both backdrops)

@@ -1,6 +1,6 @@
 # Pinball Maker
 
-Version 0.4.0
+Version 0.4.1
 
 A neon HD pinball game and table builder. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots and drain — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG background photo before previewing your table instantly.
 

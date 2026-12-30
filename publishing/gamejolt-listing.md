@@ -41,7 +41,8 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Custom block creator with its own palette
 - Ramp builder and loop-the-loop rails with left and right loop blocks
 - Up to 5 saved tables with thumbnail previews
-- Two-screens-high tables with a ball-following camera
+- Two-screens-high tables with a fast ball-following camera that zooms out at speed to keep the ball and flippers in view
+- New tables start completely empty, ready for your own layout
 - Animated start screen for every table with high score and table angle
 - Eight selectable pinballs with unique HD looks and physics personalities
 - Table angle selector from 3° to 10° with visible tilt
