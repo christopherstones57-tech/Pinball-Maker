@@ -11,10 +11,19 @@ import {
   backdropKeyFor,
   applyTableBackdrop,
   makeTableTemplateCanvas,
+  drawBuiltinBackdrop,
   makeBallTexture,
   makeFlipperTextures,
   flipperOrigin
 } from '../art.js';
+import {
+  BUILTIN_BACKGROUNDS,
+  MAX_LIBRARY_BACKGROUNDS,
+  addLibraryBackground,
+  getLibraryBackground,
+  listLibraryBackgrounds,
+  removeLibraryBackground
+} from '../backgrounds.js';
 import { makeUiTextures } from '../uiart.js';
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
@@ -97,6 +106,9 @@ export class MakerScene extends Phaser.Scene {
     this.missionsOpen = false;
     this.selectedDecal = null;
     this.decalItems = [];
+    this.bgOpen = false;
+    this.bgCards = [];
+    this.bgThumbLoading = new Set();
   }
 
   create() {
@@ -132,6 +144,7 @@ export class MakerScene extends Phaser.Scene {
     this.buildColorsPanel();
     this.buildColorPicker();
     this.buildMissionsPanel();
+    this.buildBgPanel();
     this.buildDecalPanel();
     this.buildToast();
 
@@ -227,7 +240,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnUndo = mk('undo-2', () => this.undo());
     this.btnClear = mk('trash-2', () => this.clearTable());
     this.btnSnap = mk('grid-3x3', () => this.toggleSnap(), true);
-    this.btnBg = mk('image-up', () => this.pickBackground());
+    this.btnBg = mk('image-up', () => this.openBgPanel());
     this.btnBgClear = mk('image-off', () => this.clearBackground());
     this.btnDecal = mk('image-plus', () => this.pickDecal());
     this.btnExport = mk('download', () => this.exportTemplatePng());
@@ -476,6 +489,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openCreator() {
+    if (this.bgOpen) return;
     this.drag = null;
     this.selected = null;
     this.mode = 'move';
@@ -799,7 +813,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openAnglePanel() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
     this.drag = null;
     this.angleOpen = true;
     this.angleRoot.setVisible(true);
@@ -1042,7 +1056,9 @@ export class MakerScene extends Phaser.Scene {
     const newKey = backdropKeyFor(this.theme);
     if (oldKey && oldKey !== newKey) {
       for (const key of this.textures.getTextureKeys()) {
-        if (key === oldKey || key.startsWith(oldKey + '-custom-')) this.textures.remove(key);
+        if (key === oldKey || key.startsWith(oldKey + '-custom-') || key.startsWith(oldKey + '-builtin-')) {
+          this.textures.remove(key);
+        }
       }
     }
   }
@@ -1091,7 +1107,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openColorsPanel() {
-    if (this.creator || this.angleOpen || this.colorOpen || this.colorsOpen || this.missionsOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
     this.drag = null;
     this.colorsOpen = true;
     this.colorsRoot.setVisible(true);
@@ -1354,7 +1370,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openMissionsPanel() {
-    if (this.creator || this.angleOpen || this.colorOpen || this.colorsOpen || this.missionsOpen) return;
+    if (this.creator || this.angleOpen || this.colorOpen || this.colorsOpen || this.missionsOpen || this.bgOpen) return;
     this.drag = null;
     this.missionsOpen = true;
     this.missionsRoot.setVisible(true);
@@ -1582,7 +1598,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   pickDecal() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/png,image/jpeg,image/jpg';
@@ -1754,6 +1770,7 @@ export class MakerScene extends Phaser.Scene {
     if (this.colorsOpen) this.refreshColorsPanel();
     if (this.colorOpen) this.refreshColorPicker();
     if (this.missionsOpen) this.refreshMissionsPanel();
+    if (this.bgOpen) this.refreshBgPanel();
     if (this.decalPanelVisible) this.refreshDecalPanel();
   }
 
@@ -1944,6 +1961,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnUndo.setActive(this.undoStack.length > 0);
     this.btnSnap.setActive(this.snapOn);
     this.btnBgClear.setActive(!!this.layout.bg);
+    this.btnBg.setHot(!!this.layout.bg);
     if (this.btnDecal) this.btnDecal.setHot((this.layout.decals || []).length > 0);
   }
 
@@ -2232,24 +2250,24 @@ export class MakerScene extends Phaser.Scene {
     const kb = this.input.keyboard;
     kb.on('keydown-R', () => this.rotateSelected());
     kb.on('keydown-C', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.duplicateSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen && !this.bgOpen) this.duplicateSelected();
     });
     kb.on('keydown-DELETE', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.deleteSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen && !this.bgOpen) this.deleteSelected();
     });
     kb.on('keydown-BACKSPACE', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.deleteSelected();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen && !this.bgOpen) this.deleteSelected();
     });
     kb.on('keydown-G', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.toggleSnap();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen && !this.bgOpen) this.toggleSnap();
     });
     kb.on('keydown-T', () => this.toggleOrientation());
     kb.on('keydown-A', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.openAnglePanel();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen && !this.bgOpen) this.openAnglePanel();
     });
     kb.on('keydown-L', () => this.openTables());
     kb.on('keydown-ENTER', () => {
-      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.playTable();
+      if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen && !this.bgOpen) this.playTable();
     });
     kb.on('keydown-ESC', () => {
       if (this.colorOpen) {
@@ -2268,6 +2286,10 @@ export class MakerScene extends Phaser.Scene {
         this.closeAnglePanel();
         return;
       }
+      if (this.bgOpen) {
+        this.closeBgPanel();
+        return;
+      }
       if (this.creator) {
         this.closeCreator();
         return;
@@ -2282,7 +2304,7 @@ export class MakerScene extends Phaser.Scene {
     });
     kb.on('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen) this.undo();
+        if (!this.creator && !this.angleOpen && !this.colorsOpen && !this.colorOpen && !this.missionsOpen && !this.bgOpen) this.undo();
       }
     });
   }
@@ -2302,7 +2324,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   toggleOrientation() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
     const horizontal = !!(this.lay && this.lay.landscape);
     setOrientation(horizontal ? 'v' : 'h');
     this.onResize(this.scale.gameSize);
@@ -2330,7 +2352,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   onPointerDown(pointer) {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
     if (!this.inTable(pt)) return;
 
@@ -2515,7 +2537,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   rotateSelected() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
     const b = this.selectedBlock();
     if (!b) {
       this.toastMsg('Select a block first');
@@ -2591,10 +2613,305 @@ export class MakerScene extends Phaser.Scene {
   }
 
   openTables() {
-    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
     setDraft(this.layout);
     haptic('tick');
     this.scene.start('Tables');
+  }
+
+  // ---------- backgrounds: built-ins and the player's library ----------
+
+  buildBgPanel() {
+    const D = 520;
+    this.bgBlocker = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive().setDepth(D - 1);
+    this.bgBlocker.input.enabled = false;
+    this.bgRoot = this.add.container(0, 0).setDepth(D).setVisible(false);
+    this.bgPanelGfx = this.add.graphics();
+    this.bgTitle = this.add
+      .text(0, 0, 'TABLE BACKGROUND', { fontFamily: SANS, fontSize: '13px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.bgHint = this.add
+      .text(0, 0, '', { fontFamily: SANS, fontSize: '9px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.bgGridRoot = this.add.container(0, 0);
+    this.bgImportZone = this.add.zone(0, 0, 10, 32).setInteractive({ useHandCursor: true });
+    this.bgImportZone.on('pointerup', () => this.pickBackground());
+    this.bgImportText = this.add
+      .text(0, 0, '+ IMPORT PHOTO', { fontFamily: SANS, fontSize: '12px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0.5);
+    this.bgNoneZone = this.add.zone(0, 0, 10, 32).setInteractive({ useHandCursor: true });
+    this.bgNoneZone.on('pointerup', () => this.clearBackground());
+    this.bgNoneText = this.add
+      .text(0, 0, 'NONE', { fontFamily: SANS, fontSize: '11px', fontStyle: '900', color: '#ffffff' })
+      .setOrigin(0.5);
+    this.bgClose = makeChipButton(this, {
+      icon: 'x',
+      size: 34,
+      depth: D + 1,
+      onTap: () => this.closeBgPanel()
+    });
+    this.bgRoot.add([
+      this.bgPanelGfx,
+      this.bgTitle,
+      this.bgHint,
+      this.bgGridRoot,
+      this.bgImportZone,
+      this.bgImportText,
+      this.bgNoneZone,
+      this.bgNoneText,
+      this.bgClose.container
+    ]);
+  }
+
+  openBgPanel() {
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen || this.bgOpen) return;
+    this.drag = null;
+    this.selected = null;
+    this.selectedDecal = null;
+    this.bgOpen = true;
+    this.bgRoot.setVisible(true);
+    this.bgBlocker.input.enabled = true;
+    this.refreshBgPanel();
+    this.updatePanel();
+    haptic('tick');
+  }
+
+  closeBgPanel() {
+    if (!this.bgOpen) return;
+    this.bgOpen = false;
+    this.bgRoot.setVisible(false);
+    this.bgBlocker.input.enabled = false;
+    this.clearBgCards();
+  }
+
+  clearBgCards() {
+    if (this.bgGridRoot) this.bgGridRoot.removeAll(true);
+    this.bgCards = [];
+  }
+
+  refreshBgPanel() {
+    if (!this.bgOpen || !this.lay) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    const items = [
+      ...BUILTIN_BACKGROUNDS.map((b) => ({ kind: 'builtin', ref: b.ref, id: b.id, name: b.name })),
+      ...listLibraryBackgrounds().map((b) => ({ kind: 'lib', ref: 'lib:' + b.id, id: b.id, name: b.name }))
+    ];
+    const gap = 6;
+    const pad = 12;
+    const headerH = 58;
+    const footerH = 68;
+    const labelH = 16;
+    const pw = Math.min(430, w - 16);
+    const cols = pw < 290 ? 3 : 4;
+    const rows = Math.ceil(items.length / cols);
+    const cellW = Math.floor((pw - pad * 2 - gap * (cols - 1)) / cols);
+    const maxGridH = h - 16 - headerH - footerH;
+    const fitH = Math.floor((maxGridH - (rows - 1) * gap) / rows) - labelH;
+    const cellH = Math.max(36, Math.min(148, Math.round(cellW * 1.42), fitH));
+    const cardH = cellH + labelH;
+    const gridH = rows * cardH + (rows - 1) * gap;
+    const ph = Math.min(h - 16, headerH + gridH + footerH);
+    const px = Math.round(w / 2 - pw / 2);
+    const py = Math.round(h / 2 - ph / 2);
+
+    this.bgBlocker.setSize(w, h);
+    if (this.bgBlocker.input && this.bgBlocker.input.hitArea) {
+      this.bgBlocker.input.hitArea.setSize(w, h);
+    }
+
+    const g = this.bgPanelGfx;
+    g.clear();
+    g.fillStyle(0x04051a, 0.78);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 6, pw, ph, 16);
+    g.fillStyle(0x0d0f2e, 0.98);
+    g.fillRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(2, 0x9a6bff, 0.9);
+    g.strokeRoundedRect(px, py, pw, ph, 16);
+    g.lineStyle(1, 0x2ee6ff, 0.35);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
+
+    this.bgTitle.setPosition(px + 16, py + 24);
+    const bs = 32;
+    this.bgClose.setSize(bs).setPos(px + pw - 14 - bs / 2, py + 24);
+    const libCount = items.length - BUILTIN_BACKGROUNDS.length;
+    const hint = libCount
+      ? `TAP A BACKGROUND · MY LIBRARY ${libCount}/${MAX_LIBRARY_BACKGROUNDS}`
+      : 'IMPORT A PHOTO TO START YOUR OWN BACKGROUND LIBRARY';
+    this.bgHint.setText(hint).setPosition(px + 16, py + 45);
+
+    const footerY = py + ph - footerH + 24;
+    const noneW = 76;
+    const importW = pw - pad * 2 - noneW - gap;
+    const importX = px + pad;
+    const noneX = importX + importW + gap;
+    g.fillStyle(0x141a44, 0.95);
+    g.fillRoundedRect(importX, footerY - 17, importW, 34, 17);
+    g.lineStyle(2, 0x2ee6ff, 0.9);
+    g.strokeRoundedRect(importX, footerY - 17, importW, 34, 17);
+    g.fillStyle(0x141a44, 0.95);
+    g.fillRoundedRect(noneX, footerY - 17, noneW, 34, 17);
+    g.lineStyle(2, this.layout.bg ? 0xff3fb4 : 0x4a4f8c, 0.9);
+    g.strokeRoundedRect(noneX, footerY - 17, noneW, 34, 17);
+    this.bgImportZone.setPosition(importX + importW / 2, footerY).setSize(importW, 34);
+    if (this.bgImportZone.input && this.bgImportZone.input.hitArea) {
+      this.bgImportZone.input.hitArea.setSize(importW, 34);
+    }
+    this.bgImportText.setPosition(importX + importW / 2, footerY - 1);
+    this.bgNoneZone.setPosition(noneX + noneW / 2, footerY).setSize(noneW, 34);
+    if (this.bgNoneZone.input && this.bgNoneZone.input.hitArea) {
+      this.bgNoneZone.input.hitArea.setSize(noneW, 34);
+    }
+    this.bgNoneText.setPosition(noneX + noneW / 2, footerY - 1);
+
+    this.clearBgCards();
+    const gridX0 = px + pad;
+    const gridY0 = py + headerH;
+    items.forEach((item, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const cx = gridX0 + col * (cellW + gap);
+      const cy = gridY0 + row * (cardH + gap);
+      const selected = this.layout.bg === item.ref;
+      const card = this.add.container(cx, cy);
+      const base = this.add.graphics();
+      base.fillStyle(0x090c26, 0.95);
+      base.fillRoundedRect(0, 0, cellW, cardH, 8);
+      card.add(base);
+      const key = this.ensureBgThumb(item);
+      const img = this.add
+        .image(cellW / 2, 2 + cellH / 2, key || 'glow-white')
+        .setDisplaySize(cellW - 4, cellH - 4);
+      if (!key) img.setAlpha(0.001);
+      card.add(img);
+      const frame = this.add.graphics();
+      frame.lineStyle(selected ? 2.5 : 1.5, selected ? 0x2ee6ff : 0x4a4f8c, selected ? 1 : 0.85);
+      frame.strokeRoundedRect(0.75, 0.75, cellW - 1.5, cardH - 1.5, 8);
+      if (selected) {
+        frame.fillStyle(0x2ee6ff, 1);
+        frame.fillCircle(9, 9, 5);
+        frame.fillStyle(0x04141a, 1);
+        frame.fillCircle(9, 9, 2);
+      }
+      card.add(frame);
+      const maxChars = cellW >= 76 ? 13 : 10;
+      const label = item.name.length > maxChars ? item.name.slice(0, maxChars - 1) + '…' : item.name;
+      const nameText = this.add
+        .text(cellW / 2, cellH + labelH / 2 + 1, label, {
+          fontFamily: SANS,
+          fontSize: cellW >= 70 ? '8px' : '7px',
+          fontStyle: '800',
+          color: selected ? '#2ee6ff' : '#dfe4ff'
+        })
+        .setOrigin(0.5);
+      card.add(nameText);
+      const zone = this.add.zone(cellW / 2, cardH / 2, cellW, cardH).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => this.selectBackground(item.ref, item.name));
+      card.add(zone);
+      if (item.kind === 'lib') {
+        const delG = this.add.graphics();
+        delG.fillStyle(0x1a0a2e, 0.95);
+        delG.fillCircle(cellW - 11, 11, 9);
+        delG.lineStyle(1.5, 0xff3fb4, 0.95);
+        delG.strokeCircle(cellW - 11, 11, 9);
+        delG.lineStyle(1.8, 0xffffff, 0.95);
+        delG.lineBetween(cellW - 14.5, 7.5, cellW - 7.5, 14.5);
+        delG.lineBetween(cellW - 7.5, 7.5, cellW - 14.5, 14.5);
+        card.add(delG);
+        const delZone = this.add.zone(cellW - 11, 11, 24, 24).setInteractive({ useHandCursor: true });
+        delZone.on('pointerup', () => this.deleteLibraryBackground(item.id, item.name));
+        card.add(delZone);
+      }
+      this.bgGridRoot.add(card);
+      this.bgCards.push({ item, card, img });
+    });
+  }
+
+  ensureBgThumb(item) {
+    const key = item.kind === 'builtin' ? `bgthumb-builtin-${item.id}` : `bgthumb-lib-${item.id}`;
+    if (this.textures.exists(key)) return key;
+    if (item.kind === 'builtin') {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 144;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#04051a';
+        ctx.fillRect(0, 0, 144, 256);
+        const k = Math.max(144 / TABLE.W, 256 / TABLE.H);
+        const dw = TABLE.W * k;
+        const dh = TABLE.H * k;
+        const focal = item.id === 'stonkies' ? 0.88 : 0.42;
+        const dy = Math.min(0, Math.max(256 - dh, 128 - dh * focal));
+        ctx.save();
+        ctx.translate((144 - dw) / 2, dy);
+        ctx.scale(k, k);
+        drawBuiltinBackdrop(ctx, item.id);
+        ctx.restore();
+        this.textures.addCanvas(key, canvas);
+        return key;
+      } catch (e) {
+        return null;
+      }
+    }
+    if (this.bgThumbLoading.has(key)) return null;
+    const src = getLibraryBackground(item.id);
+    if (!src) return null;
+    this.bgThumbLoading.add(key);
+    const img = new Image();
+    img.onload = () => {
+      this.bgThumbLoading.delete(key);
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 144;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#04051a';
+        ctx.fillRect(0, 0, 144, 256);
+        const k = Math.max(144 / img.width, 256 / img.height);
+        const dw = img.width * k;
+        const dh = img.height * k;
+        ctx.drawImage(img, (144 - dw) / 2, (256 - dh) / 2, dw, dh);
+        if (!this.textures.exists(key)) this.textures.addCanvas(key, canvas);
+        if (this.bgOpen && this.sys && this.sys.isActive()) this.refreshBgPanel();
+      } catch (e) {
+        // keep the placeholder tile
+      }
+    };
+    img.onerror = () => this.bgThumbLoading.delete(key);
+    img.src = src;
+    return null;
+  }
+
+  selectBackground(ref, name) {
+    if (this.layout.bg === ref) {
+      haptic('tick');
+      return;
+    }
+    this.pushUndo();
+    this.layout.bg = ref;
+    setDraft(this.layout);
+    this.applyBg();
+    this.updateBar();
+    this.refreshBgPanel();
+    this.toastMsg(`Background: ${name} — Save to keep it`);
+    haptic('tick');
+  }
+
+  deleteLibraryBackground(id, name) {
+    removeLibraryBackground(id);
+    if (this.layout.bg === 'lib:' + id) {
+      this.pushUndo();
+      this.layout.bg = null;
+      setDraft(this.layout);
+      this.applyBg();
+      this.updateBar();
+    }
+    this.refreshBgPanel();
+    this.toastMsg(`Removed "${name}" from My Backgrounds`);
+    haptic('tick');
   }
 
   // ---------- background photo ----------
@@ -2652,7 +2969,7 @@ export class MakerScene extends Phaser.Scene {
       reader.onload = () => {
         const img = new Image();
         img.onerror = () => this.toastMsg('Could not read that image');
-        img.onload = () => this.setBackgroundFromImage(img);
+        img.onload = () => this.setBackgroundFromImage(img, file.name || '');
         img.src = reader.result;
       };
       reader.readAsDataURL(file);
@@ -2662,8 +2979,9 @@ export class MakerScene extends Phaser.Scene {
   }
 
   // Bake the picked photo into a playfield-sized image (cover-cropped, stored as
-  // a compact JPEG) so it survives restarts and fits in device storage.
-  setBackgroundFromImage(img) {
+  // a compact JPEG) so it survives restarts and fits in device storage. Every
+  // imported photo also joins the player's background library.
+  setBackgroundFromImage(img, name) {
     if (!img.width || !img.height) {
       this.toastMsg('Could not read that image');
       return;
@@ -2689,17 +3007,26 @@ export class MakerScene extends Phaser.Scene {
       return;
     }
     this.pushUndo();
-    this.layout.bg = data;
+    const added = addLibraryBackground(data, name);
+    if (added.ok) {
+      this.layout.bg = 'lib:' + added.id;
+    } else {
+      this.layout.bg = data;
+    }
     setDraft(this.layout);
     this.applyBg();
     this.updateBar();
-    this.toastMsg('Photo set as table background — Save to keep it');
+    if (this.bgOpen) this.refreshBgPanel();
+    if (added.ok) this.toastMsg(`Added "${added.name}" to My Backgrounds — Save to keep it`);
+    else if (added.full) this.toastMsg(`My Backgrounds is full (${MAX_LIBRARY_BACKGROUNDS}) — photo set on this table only`);
+    else if (added.quota) this.toastMsg('Device storage is full — photo set on this table only');
+    else this.toastMsg('Photo set as table background — Save to keep it');
     haptic('tick');
   }
 
   clearBackground() {
     if (!this.layout.bg) {
-      this.toastMsg('No photo background to remove');
+      this.toastMsg('No background to remove');
       return;
     }
     this.pushUndo();
@@ -2707,7 +3034,8 @@ export class MakerScene extends Phaser.Scene {
     setDraft(this.layout);
     this.applyBg();
     this.updateBar();
-    this.toastMsg('Photo background removed');
+    if (this.bgOpen) this.refreshBgPanel();
+    this.toastMsg('Background removed');
   }
 
   playTable() {

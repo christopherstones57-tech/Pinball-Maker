@@ -3,6 +3,7 @@
 
 import { TABLE, WALL_DEFS, LANE_GATE } from './table.js';
 import { normalizeTableColors, colorHex, lightenColor } from './palette.js';
+import { isBuiltinBg, resolveBgImage } from './backgrounds.js';
 
 function canvasOf(scene, key, w, h, draw) {
   if (scene.textures.exists(key)) return;
@@ -79,14 +80,446 @@ export function makeTableBackdrop(scene, colors) {
   return key;
 }
 
-// The playfield backdrop: either the built-in neon artwork or the player's
-// uploaded photo (cover-cropped into the 540 x 1920 playfield) with the neon
-// walls, drain and lane marks kept on top so the table still plays clearly.
+// --- built-in table backgrounds ------------------------------------------
+// Two selectable built-in backdrops drawn in code at playfield resolution:
+// a bright yellow "Stonkies Pinball." logo table and a neon pinball emblem
+// table. They sit under the neon walls, lane inserts, drain and cabinet frame
+// the same way an imported photo does, but without the dark photo veil.
+
+function builtinBolt(ctx, pts, color, width) {
+  ctx.save();
+  ctx.lineJoin = 'miter';
+  ctx.lineCap = 'round';
+  const trace = () => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  };
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 18;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  trace();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = Math.max(1.5, width * 0.36);
+  trace();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function builtinBumper(ctx, x, y, R, color, inner) {
+  ctx.save();
+  const halo = ctx.createRadialGradient(x, y, R * 0.5, x, y, R * 1.75);
+  halo.addColorStop(0, color);
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = 0.38;
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(x, y, R * 1.75, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = '#070a24';
+  ctx.beginPath();
+  ctx.arc(x, y, R * 0.98, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = R * 0.55;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = R * 0.17;
+  ctx.beginPath();
+  ctx.arc(x, y, R * 0.84, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = R * 0.05;
+  ctx.beginPath();
+  ctx.arc(x, y, R * 0.84, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const ticks = 14;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = R * 0.11;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < ticks; i++) {
+    const a = (i / ticks) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(a) * R * 0.5, y + Math.sin(a) * R * 0.5);
+    ctx.lineTo(x + Math.cos(a) * R * 0.68, y + Math.sin(a) * R * 0.68);
+    ctx.stroke();
+  }
+
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = R * 0.3;
+  ctx.strokeStyle = inner || color;
+  ctx.lineWidth = R * 0.09;
+  ctx.beginPath();
+  ctx.arc(x, y, R * 0.42, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  const cap = ctx.createRadialGradient(x - R * 0.1, y - R * 0.12, 1, x, y, R * 0.34);
+  cap.addColorStop(0, '#1a2050');
+  cap.addColorStop(1, '#05071c');
+  ctx.fillStyle = cap;
+  ctx.beginPath();
+  ctx.arc(x, y, R * 0.34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = inner || '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x, y, R * 0.11, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = R * 0.055;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(x, y, R * 0.84, Math.PI * 1.08, Math.PI * 1.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function builtinBall(ctx, x, y, R) {
+  ctx.save();
+  const halo = ctx.createRadialGradient(x, y, R * 0.8, x, y, R * 2);
+  halo.addColorStop(0, 'rgba(46,230,255,0.85)');
+  halo.addColorStop(0.5, 'rgba(46,190,255,0.35)');
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(x, y, R * 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#070a22';
+  ctx.beginPath();
+  ctx.arc(x, y, R * 1.06, 0, Math.PI * 2);
+  ctx.fill();
+
+  const body = ctx.createRadialGradient(x - R * 0.35, y - R * 0.38, R * 0.05, x, y, R);
+  body.addColorStop(0, '#ffffff');
+  body.addColorStop(0.18, '#dfeaff');
+  body.addColorStop(0.45, '#8ea6d8');
+  body.addColorStop(0.7, '#3c4f8a');
+  body.addColorStop(0.9, '#111a44');
+  body.addColorStop(1, '#05071c');
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.arc(x, y, R, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(46,230,255,0.9)';
+  ctx.lineWidth = R * 0.09;
+  ctx.beginPath();
+  ctx.arc(x, y, R * 0.97, -0.5, 1.9);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.ellipse(x - R * 0.32, y - R * 0.38, R * 0.26, R * 0.16, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.beginPath();
+  ctx.ellipse(x + R * 0.4, y + R * 0.34, R * 0.2, R * 0.07, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function builtinFlipper(ctx, px, py, tx, ty) {
+  const line = (width, style, blur, alpha) => {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+    if (blur) {
+      ctx.shadowColor = style;
+      ctx.shadowBlur = blur;
+    }
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.restore();
+  };
+  line(58, '#ff2f9e', 26, 0.55);
+  line(46, '#1a0624', 0, 1);
+  line(38, '#ff3fb4', 14, 0.9);
+  line(16, '#ffd7f2', 6, 0.95);
+
+  ctx.save();
+  ctx.fillStyle = '#0a0c26';
+  ctx.beginPath();
+  ctx.arc(px, py, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ff5ac8';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = '#111633';
+  ctx.beginPath();
+  ctx.arc(px, py, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function builtinStar(ctx, x, y, r, color) {
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = r * 0.8;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    const rr = i % 2 === 0 ? r : r * 0.28;
+    const px = x + Math.cos(a) * rr;
+    const py = y + Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(235,255,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function builtinPixels(ctx, x, y, cols, rows, cell, seed, palette) {
+  let s = seed;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return s / 2147483647;
+  };
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = rnd();
+      if (v < 0.32) continue;
+      const col = palette[Math.floor(rnd() * palette.length)];
+      ctx.save();
+      ctx.globalAlpha = 0.55 + rnd() * 0.45;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = col;
+      ctx.fillRect(x + c * cell * 1.35, y + r * cell * 1.35, cell, cell);
+      ctx.restore();
+    }
+  }
+}
+
+function drawNeonEmblem(ctx) {
+  const glow = ctx.createRadialGradient(0, 0, 40, 0, 0, 320);
+  glow.addColorStop(0, 'rgba(46,200,255,0.22)');
+  glow.addColorStop(0.55, 'rgba(80,60,220,0.12)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(-270, -270, 540, 540);
+
+  builtinBolt(ctx, [[-232, -120], [-206, -96], [-220, -64], [-186, -40]], '#ff3fb4', 7);
+  builtinBolt(ctx, [[-190, -168], [-170, -184], [-178, -206]], '#2ee6ff', 5);
+  builtinBolt(ctx, [[196, -140], [222, -110], [204, -84], [238, -54]], '#ffb21f', 8);
+  builtinBolt(ctx, [[178, -96], [194, -74], [184, -50]], '#ff3fb4', 5);
+  builtinBolt(ctx, [[-54, -232], [-40, -214], [-52, -196]], '#ffb21f', 4);
+
+  builtinPixels(ctx, -246, -6, 4, 4, 8, 11, ['#ff3fb4', '#2ee6ff', '#ffb21f', '#9a6bff']);
+  builtinPixels(ctx, 208, -16, 4, 4, 8, 23, ['#2ee6ff', '#ff3fb4', '#ffb21f', '#ffffff']);
+  builtinPixels(ctx, -218, 140, 3, 3, 7, 37, ['#2ee6ff', '#ffb21f', '#ffffff']);
+  builtinPixels(ctx, 196, 130, 3, 3, 7, 41, ['#ff3fb4', '#ffb21f', '#9a6bff']);
+
+  const beam = ctx.createLinearGradient(0, 40, 0, 232);
+  beam.addColorStop(0, 'rgba(235,255,255,0.95)');
+  beam.addColorStop(0.35, 'rgba(70,225,255,0.75)');
+  beam.addColorStop(1, 'rgba(46,160,255,0.05)');
+  ctx.save();
+  ctx.shadowColor = '#2ee6ff';
+  ctx.shadowBlur = 20;
+  ctx.fillStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(-34, 46);
+  ctx.lineTo(34, 46);
+  ctx.lineTo(10, 228);
+  ctx.lineTo(-10, 228);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  builtinStar(ctx, 0, 238, 42, '#2ee6ff');
+  builtinStar(ctx, 0, 238, 22, '#ffffff');
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(120,235,255,0.75)';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  const dashCount = 12;
+  for (let i = 0; i < dashCount; i++) {
+    const a = (i / dashCount) * Math.PI * 2 + 0.2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 78, Math.sin(a) * 78);
+    ctx.lineTo(Math.cos(a) * 96, Math.sin(a) * 96);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  builtinBumper(ctx, 10, -166, 64, '#ffb21f', '#ffe07a');
+  builtinBumper(ctx, -152, -104, 46, '#ff3fb4', '#ffd0f0');
+  builtinBumper(ctx, 142, -86, 46, '#2ee6ff', '#d6fbff');
+
+  builtinBall(ctx, 0, 32, 56);
+
+  builtinFlipper(ctx, -176, 164, -74, 236);
+  builtinFlipper(ctx, 176, 164, 74, 236);
+}
+
+function drawNeonBuiltin(ctx) {
+  const W = TABLE.W;
+  const H = TABLE.H;
+  const bg = ctx.createRadialGradient(W / 2, 900, 80, W / 2, 900, 1150);
+  bg.addColorStop(0, '#111a56');
+  bg.addColorStop(0.42, '#0a0f3a');
+  bg.addColorStop(1, '#04051a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  let seed = 1337;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let i = 0; i < 150; i++) {
+    const x = rnd() * W;
+    const y = rnd() * H;
+    ctx.fillStyle = `rgba(150,200,255,${0.06 + rnd() * 0.22})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const dots = ['#ff3fb4', '#2ee6ff', '#ffb21f'];
+  for (let i = 0; i < 46; i++) {
+    const x = 24 + rnd() * (W - 48);
+    const y = rnd() < 0.5 ? 90 + rnd() * 480 : 1230 + rnd() * 560;
+    ctx.save();
+    ctx.globalAlpha = 0.18 + rnd() * 0.25;
+    ctx.fillStyle = dots[i % dots.length];
+    const s = 4 + Math.floor(rnd() * 5);
+    ctx.fillRect(x, y, s, s);
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(120,150,255,0.08)';
+  ctx.lineWidth = 2;
+  for (const [cx, cy] of [
+    [W / 2, 150],
+    [W / 2, 1500],
+    [W / 2, 1760]
+  ]) {
+    for (const r of [150, 210, 274]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(W / 2, 900);
+  drawNeonEmblem(ctx);
+  ctx.restore();
+
+  ambientGlow(ctx, W / 2, 1600, 260, 'rgba(46,230,255,0.35)', 0.28);
+  ambientGlow(ctx, W / 2, 300, 250, 'rgba(255,63,180,0.3)', 0.22);
+}
+
+function drawStonkiesBuiltin(ctx) {
+  const W = TABLE.W;
+  const H = TABLE.H;
+  ctx.fillStyle = '#fbff6f';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  ctx.translate(W / 2, H * 0.42);
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a - 0.06) * 1300, Math.sin(a - 0.06) * 1300);
+    ctx.lineTo(Math.cos(a + 0.06) * 1300, Math.sin(a + 0.06) * 1300);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(225,215,60,0.16)';
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const vg = ctx.createRadialGradient(W / 2, H * 0.45, 240, W / 2, H * 0.45, H * 0.72);
+  vg.addColorStop(0, 'rgba(255,255,200,0)');
+  vg.addColorStop(0.75, 'rgba(255,250,140,0)');
+  vg.addColorStop(1, 'rgba(185,170,30,0.22)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+
+  const fontAt = (size) => `italic 900 ${size}px "Cooper Black", "Rockwell Extra Bold", "Arial Black", Georgia, serif`;
+  let size = 100;
+  ctx.font = fontAt(size);
+  const w1 = ctx.measureText('Stonkies').width;
+  const w2 = ctx.measureText('Pinball.').width;
+  const fit = Math.min(496 / Math.max(1, w1), 496 / Math.max(1, w2));
+  size = Math.max(64, Math.min(126, Math.round(size * fit)));
+
+  const drawLine = (text, y) => {
+    ctx.save();
+    ctx.font = fontAt(size);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const outline = size * 0.1;
+    const off = size * 0.085;
+    ctx.fillStyle = '#090705';
+    ctx.strokeStyle = '#090705';
+    ctx.lineWidth = outline * 1.5;
+    for (let d = 6; d >= 1; d--) {
+      const k = d / 6;
+      const x = W / 2 + off * k * 1.7;
+      const yy = y + off * k * 1.7;
+      ctx.strokeText(text, x, yy);
+      ctx.fillText(text, x, yy);
+    }
+    const face = ctx.createLinearGradient(0, y - size * 0.72, 0, y + size * 0.08);
+    face.addColorStop(0, '#ff2e22');
+    face.addColorStop(0.55, '#e61414');
+    face.addColorStop(1, '#ad0b0b');
+    ctx.fillStyle = face;
+    ctx.strokeStyle = '#090705';
+    ctx.lineWidth = outline * 0.5;
+    ctx.strokeText(text, W / 2, y);
+    ctx.fillText(text, W / 2, y);
+    ctx.restore();
+  };
+  drawLine('Stonkies', Math.round(H * 0.866));
+  drawLine('Pinball.', Math.round(H * 0.909));
+}
+
+export function drawBuiltinBackdrop(ctx, id) {
+  if (id === 'stonkies') drawStonkiesBuiltin(ctx);
+  else if (id === 'neon') drawNeonBuiltin(ctx);
+}
+
+// The playfield backdrop: either the built-in neon artwork, a built-in or
+// player-made background, or the player's uploaded photo (cover-cropped into
+// the 540 x 1920 playfield) with the neon walls, drain and lane marks kept on
+// top so the table still plays clearly.
 function drawBackdrop(ctx, photo, colors) {
   const theme = normalizeTableColors(colors);
   const W = TABLE.W;
   const H = TABLE.H;
-  if (photo) {
+  const builtinId = photo && typeof photo === 'object' && photo.builtin ? photo.builtin : null;
+  if (builtinId) {
+    drawBuiltinBackdrop(ctx, builtinId);
+  } else if (photo) {
     const iw = photo.naturalWidth || photo.width;
     const ih = photo.naturalHeight || photo.height;
     const k = Math.max(W / iw, H / ih);
@@ -405,9 +838,25 @@ function tableBgKey(bg, theme) {
 export function applyTableBackdrop(scene, bg, onReady, colors) {
   const theme = normalizeTableColors(colors);
   const baseKey = makeTableBackdrop(scene, theme);
-  if (!bg) return baseKey;
+  if (!bg || typeof bg !== 'string') return baseKey;
 
-  const key = tableBgKey(bg, theme);
+  if (isBuiltinBg(bg)) {
+    const id = bg.slice(8);
+    const key = `${baseKey}-builtin-${id}`;
+    if (!scene.textures.exists(key)) {
+      canvasOf(scene, key, 1080, TABLE.H * 2, (ctx) => {
+        ctx.scale(2, 2);
+        drawBackdrop(ctx, { builtin: id }, theme);
+      });
+    }
+    if (onReady) onReady(key);
+    return key;
+  }
+
+  const src = resolveBgImage(bg);
+  if (!src) return baseKey;
+
+  const key = tableBgKey(src, theme);
   if (scene.textures.exists(key)) {
     if (onReady) onReady(key);
     return key;
@@ -428,7 +877,7 @@ export function applyTableBackdrop(scene, bg, onReady, colors) {
   img.onerror = () => {
     if (onReady) onReady(baseKey);
   };
-  img.src = bg;
+  img.src = src;
   return baseKey;
 }
 
