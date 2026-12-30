@@ -27,6 +27,7 @@ import {
   unlockMusic
 } from '../music.js';
 import { missionLabel, normalizeMissions, JACKPOT_BONUS } from '../missions.js';
+import { mountDecals } from '../decals.js';
 import { BlockView } from '../blockview.js';
 import { Hud } from '../hud.js';
 import { registerIcons } from '../icons.js';
@@ -257,6 +258,11 @@ export class PlayScene extends Phaser.Scene {
       if (this.bgImg && this.bgImg.active) this.bgImg.setTexture(key).setDisplaySize(TABLE.W, TABLE.H);
     };
     this.applyBg();
+
+    // Imported background pictures, under the playfield lights and blocks.
+    this.decalLayer = this.add.container(0, 0);
+    this.world.add(this.decalLayer);
+    mountDecals(this, this.decalLayer, this.layout.decals);
 
     // Animated, layered backdrop: drifting coloured light pools, parallax
     // dust, a moving glass sheen and streak reflections under the lights.

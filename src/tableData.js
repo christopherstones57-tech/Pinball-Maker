@@ -19,6 +19,7 @@ import {
 import { TABLE_ANGLE } from './table.js';
 import { normalizeTableColors, DEFAULT_TABLE_COLORS } from './palette.js';
 import { normalizeMissions } from './missions.js';
+import { normalizeDecals } from './decals.js';
 
 export const GRID = 24;
 export const MAX_TABLES = 5;
@@ -27,6 +28,7 @@ const STORE_KEY = 'pinballMaker.tables.v1';
 const LEGACY_KEY = 'pinballMaker.activeTable.v1';
 const LEGACY_BG_KEY = 'pinballMaker.activeBg.v1';
 const bgKey = (id) => `pinballMaker.bg.${id}`;
+const decalKey = (tableId, decalId) => `pinballMaker.decal.${tableId}.${decalId}`;
 
 export function defaultLayout() {
   return {
@@ -35,6 +37,7 @@ export function defaultLayout() {
     colors: { ...DEFAULT_TABLE_COLORS },
     customBlocks: [],
     missions: [],
+    decals: [],
     blocks: []
   };
 }
@@ -262,6 +265,19 @@ function readTable(raw) {
   } catch (e) {
     layout.bg = null;
   }
+  const decalGeom = Array.isArray(rawLayout && rawLayout.decals) ? rawLayout.decals : [];
+  const hydrated = [];
+  for (const d of decalGeom) {
+    if (!d || typeof d.id !== 'string') continue;
+    let src = null;
+    try {
+      src = window.localStorage.getItem(decalKey(raw.id, d.id));
+    } catch (e) {
+      src = null;
+    }
+    if (src) hydrated.push({ ...d, src });
+  }
+  layout.decals = normalizeDecals(hydrated);
   return {
     id: raw.id,
     name: cleanName(raw.name),
@@ -301,6 +317,7 @@ function migrateLegacy() {
   if (typeof l.angle !== 'number') l.angle = TABLE_ANGLE.default;
   l.colors = normalizeTableColors(l.colors);
   l.missions = normalizeMissions(l.missions);
+  l.decals = normalizeDecals(l.decals);
   if (!l.bg) l.bg = bg || null;
   const id = uid();
   const table = { id, name: 'MY TABLE', thumb: buildThumbnail(l), updatedAt: Date.now(), layout: l };
@@ -327,8 +344,15 @@ function persist(store) {
   const slim = {
     activeId: store.activeId,
     tables: store.tables.map((t) => {
-      const { bg, ...rest } = t.layout;
-      return { id: t.id, name: t.name, thumb: t.thumb || null, updatedAt: t.updatedAt || 0, layout: rest };
+      const { bg, decals, ...rest } = t.layout;
+      const decalGeom = (decals || []).map(({ src, ...geom }) => geom);
+      return {
+        id: t.id,
+        name: t.name,
+        thumb: t.thumb || null,
+        updatedAt: t.updatedAt || 0,
+        layout: { ...rest, decals: decalGeom }
+      };
     })
   };
   let ok = false;
@@ -345,6 +369,13 @@ function persist(store) {
       else window.localStorage.removeItem(bgKey(t.id));
     } catch (e) {
       bgSaved = false;
+    }
+    for (const d of t.layout.decals || []) {
+      try {
+        if (d.src) window.localStorage.setItem(decalKey(t.id, d.id), d.src);
+      } catch (e) {
+        bgSaved = false;
+      }
     }
   }
   cache = store;
@@ -504,6 +535,9 @@ export function deleteTable(id) {
   }
   try {
     window.localStorage.removeItem(bgKey(removed.id));
+    for (const d of removed.layout.decals || []) {
+      window.localStorage.removeItem(decalKey(removed.id, d.id));
+    }
   } catch (e) {
     // ignore
   }

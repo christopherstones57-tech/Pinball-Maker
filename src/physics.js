@@ -216,6 +216,8 @@ export class PinballSim {
     this.flippers.R.stuck = 0;
     this.ride = null;
     this.craneRide = null;
+    this.idleTime = 0;
+    this.flipperIdle = 0;
     for (const cr of this.cranes) {
       cr.state = 'idle';
       cr.t = 0;
@@ -290,6 +292,34 @@ export class PinballSim {
       const step = Math.min(remaining, limit);
       this.step(step);
       remaining -= step;
+    }
+
+    // Anti-stuck failsafe: a ball lingering almost motionless on the table,
+    // especially around the flippers, is knocked free so it can never stay
+    // balanced on top of a flipper.
+    const idleOk = ball.active && !this.ride && !this.craneRide && !ball.inLane;
+    const spNow = Math.hypot(ball.vx, ball.vy);
+    if (idleOk && spNow < 30) {
+      this.idleTime = (this.idleTime || 0) + dt;
+      if (this.idleTime > 0.4) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        ball.vx += side * 160;
+        ball.vy -= 130;
+        this.idleTime = 0;
+      }
+    } else {
+      this.idleTime = 0;
+    }
+    if (idleOk && ball.y > 1690 && ball.x > 40 && ball.x < 500 && spNow < 90) {
+      this.flipperIdle = (this.flipperIdle || 0) + dt;
+      if (this.flipperIdle > 0.3) {
+        const towardCenter = ball.x < TABLE.W / 2 ? 1 : -1;
+        ball.vx += towardCenter * 230;
+        ball.vy -= 230;
+        this.flipperIdle = 0;
+      }
+    } else {
+      this.flipperIdle = 0;
     }
 
     // hit flashes and per-block animation state
@@ -841,21 +871,20 @@ export class PinballSim {
         b.vy += ny * j;
       }
 
-      // Anti-stick: if the ball is balanced on the upper surface of a resting
-      // flipper, give it a small shove toward the tip so it rolls off instead
-      // of sitting there.
+      // Anti-stick: a ball balanced on the top surface of a flipper (resting
+      // or held up) gets a firm shove toward the tip and off the flipper.
       const speed = Math.hypot(b.vx, b.vy);
-      if (ny < -0.25 && !f.active && Math.abs(f.angVel) < 0.35 && speed < 55) {
+      if (ny < -0.12 && Math.abs(f.angVel) < 2.2 && speed < 140) {
         f.stuck = (f.stuck || 0) + dt;
-        if (f.stuck > 0.14) {
+        if (f.stuck > 0.09) {
           const dirX = Math.cos(f.angle);
           const dirY = Math.sin(f.angle);
-          b.vx += dirX * 90;
-          b.vy += dirY * 90 + 20;
+          b.vx += dirX * 210 + nx * 30;
+          b.vy += dirY * 210 + 70;
           f.stuck = 0;
         }
       } else {
-        f.stuck = Math.max(0, (f.stuck || 0) - dt * 2);
+        f.stuck = Math.max(0, (f.stuck || 0) - dt * 3);
       }
     }
   }

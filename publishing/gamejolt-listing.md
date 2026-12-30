@@ -34,7 +34,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Restart: `R` or `Space` on Game Over
 
 **Features**
-- Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain (a resting flipper nudges a ball off so it never balances on top)
+- Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain (a resting or held flipper nudges a ball off so it never balances on top)
 - Game speed selector from 1 (slow) to 5 (very fast) on the start screen
 - Fifteen original synthesized music tracks, from happy hardcore to thrash metal, selectable in the audio panel
 - Swinging magnet crane that lifts, carries and drops the ball, plus big, mini and star drop targets
@@ -56,7 +56,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - One-way lane gate that stops the ball falling back to the plunger
 - Transparent empty-table PNG template export for drawing custom backgrounds
 - Vertical or horizontal play with joystick, touch and gamepad controls
-- Import a PNG or JPG as the table background
+- Import a PNG or JPG as the table background, plus add your own pictures on top of the background and place, resize and rotate them
 - Responsive portrait / landscape layout
 - Runs in the browser and as a Windows desktop app
 

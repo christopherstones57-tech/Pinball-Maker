@@ -51,6 +51,7 @@ import {
 import { makeBlockTextures } from '../blockart.js';
 import { BlockView } from '../blockview.js';
 import { sfxFields, sfxWaves, getSfx, ensureSfx, playSynth, unlockAudio } from '../sfx.js';
+import { MAX_DECALS, newDecalId, normalizeDecals, decalContains, mountDecals } from '../decals.js';
 import {
   MISSION_KINDS,
   MAX_MISSIONS,
@@ -61,7 +62,7 @@ import {
 
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 const BAR_H = 50;
-const ROW_H = 34;
+const ROW_H = 30;
 const NUM_ROWS = 5;
 
 export class MakerScene extends Phaser.Scene {
@@ -73,6 +74,7 @@ export class MakerScene extends Phaser.Scene {
     this.layout = getDraft() || loadActiveLayout();
     if (!Array.isArray(this.layout.customBlocks)) this.layout.customBlocks = [];
     this.layout.missions = normalizeMissions(this.layout.missions);
+    this.layout.decals = normalizeDecals(this.layout.decals);
     if (typeof this.layout.angle !== 'number') this.layout.angle = TABLE_ANGLE.default;
     this.undoStack = [];
     this.selected = null; // index into layout.blocks
@@ -93,6 +95,8 @@ export class MakerScene extends Phaser.Scene {
     this.colorOpen = false;
     this.colorPick = null;
     this.missionsOpen = false;
+    this.selectedDecal = null;
+    this.decalItems = [];
   }
 
   create() {
@@ -107,7 +111,7 @@ export class MakerScene extends Phaser.Scene {
       this,
       [
         'undo-2', 'trash-2', 'save', 'play', 'copy', 'minus', 'plus', 'rotate-cw', 'rotate-ccw', 'grid-3x3',
-        'image-up', 'image-off', 'download', 'palette', 'flag', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
+        'image-up', 'image-off', 'image-plus', 'download', 'palette', 'flag', 'x', 'check', 'layout-grid', 'gauge', 'volume-2', ...BLOCK_KINDS.map((k) => BLOCK_TYPES[k].icon)
       ],
       96,
       '#ffffff'
@@ -128,6 +132,7 @@ export class MakerScene extends Phaser.Scene {
     this.buildColorsPanel();
     this.buildColorPicker();
     this.buildMissionsPanel();
+    this.buildDecalPanel();
     this.buildToast();
 
     this.setupInput();
@@ -165,6 +170,9 @@ export class MakerScene extends Phaser.Scene {
     this.gridGfx = this.add.graphics();
     this.world.add(this.gridGfx);
 
+    this.decalLayer = this.add.container(0, 0);
+    this.world.add(this.decalLayer);
+
     this.blockLayer = this.add.container(0, 0);
     this.world.add(this.blockLayer);
 
@@ -187,7 +195,14 @@ export class MakerScene extends Phaser.Scene {
     this.world.add(this.overlay);
 
     this.blockViews = [];
+    this.rebuildDecals();
     this.rebuildBlocks();
+  }
+
+  rebuildDecals() {
+    if (!this.decalLayer) return;
+    this.decalLayer.removeAll(true);
+    this.decalItems = mountDecals(this, this.decalLayer, this.layout.decals || []);
   }
 
   rebuildBlocks() {
@@ -214,6 +229,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnSnap = mk('grid-3x3', () => this.toggleSnap(), true);
     this.btnBg = mk('image-up', () => this.pickBackground());
     this.btnBgClear = mk('image-off', () => this.clearBackground());
+    this.btnDecal = mk('image-plus', () => this.pickDecal());
     this.btnExport = mk('download', () => this.exportTemplatePng());
     this.btnSave = mk('save', () => this.saveTable());
     this.btnPlay = mk('play', () => this.playTable(), true);
@@ -1489,6 +1505,213 @@ export class MakerScene extends Phaser.Scene {
     this.missionsAddText.setPosition(ax, addY - 1).setText(list.length >= MAX_MISSIONS ? 'MISSIONS FULL' : '+ ADD MISSION');
   }
 
+  // ---------- imported background pictures ----------
+
+  selectedDecalObj() {
+    if (!this.selectedDecal) return null;
+    return (this.layout.decals || []).find((d) => d.id === this.selectedDecal) || null;
+  }
+
+  buildDecalPanel() {
+    this.decalPanel = this.add.container(0, 0).setDepth(310).setVisible(false);
+    this.decalPanelBg = this.add.graphics();
+    this.decalPanelTitle = this.add
+      .text(0, 0, 'PICTURE', { fontFamily: SANS, fontSize: '12px', fontStyle: '800', color: '#8fa2ff' })
+      .setOrigin(0, 0.5);
+    this.decalPanelHint = this.add
+      .text(0, 0, 'DRAG TO MOVE', {
+        fontFamily: SANS,
+        fontSize: '9px',
+        fontStyle: '700',
+        color: '#8fa2ff',
+        wordWrap: { width: 120 }
+      })
+      .setOrigin(0, 0.5);
+    const mk = (icon, onTap, hot = false) => {
+      const c = makeChipButton(this, { icon, size: 28, hot, depth: 311, onTap });
+      this.decalPanel.add(c.container);
+      return c;
+    };
+    this.decalBtnSmaller = mk('minus', () => this.scaleDecal(1 / 1.2));
+    this.decalBtnBigger = mk('plus', () => this.scaleDecal(1.2));
+    this.decalBtnRotate = mk('rotate-cw', () => this.rotateDecal());
+    this.decalBtnDelete = mk('trash-2', () => this.deleteDecal(), true);
+    this.decalBtnDone = mk('check', () => this.closeDecalPanel(), true);
+    this.decalPanel.add([this.decalPanelBg, this.decalPanelTitle, this.decalPanelHint]);
+    this.decalPanelVisible = false;
+  }
+
+  refreshDecalPanel() {
+    const d = this.selectedDecalObj();
+    const show = !!d && !this.creator && !!this.lay;
+    this.decalPanelVisible = show;
+    this.decalPanel.setVisible(show);
+    if (!show) return;
+    const w = this.lay.width;
+    const h = this.lay.height;
+    const pw = Math.max(124, Math.min(204, this.sideW ? this.sideW - 12 : 150));
+    const ph = 94;
+    const px = 6;
+    const py = (this.area ? this.area.y : 60);
+    const g = this.decalPanelBg;
+    g.clear();
+    g.fillStyle(0x03041a, 0.85);
+    g.fillRoundedRect(px, py + 5, pw, ph, 14);
+    g.fillStyle(0x0d0f2e, 0.97);
+    g.fillRoundedRect(px, py, pw, ph, 14);
+    g.lineStyle(2, 0x2ee6ff, 0.9);
+    g.strokeRoundedRect(px, py, pw, ph, 14);
+    g.lineStyle(1, 0x9a6bff, 0.4);
+    g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 10);
+    this.decalPanelTitle.setPosition(px + 10, py + 20).setFontSize(pw < 170 ? 10 : 12);
+    this.decalPanelHint.setPosition(px + 10, py + 72).setWordWrapWidth(Math.max(40, pw - 20));
+    this.decalPanelHint.setText(`DRAG TO MOVE · ${Math.round(d.w)}x${Math.round(d.h)}`);
+    const bs = pw >= 140 ? 24 : 20;
+    const gap = 3;
+    let bx = px + pw - 10 - bs / 2;
+    const by = py + 46;
+    this.decalBtnDone.setSize(bs).setPos(bx, by);
+    bx -= bs + gap;
+    this.decalBtnDelete.setSize(bs).setPos(bx, by);
+    bx -= bs + gap;
+    this.decalBtnRotate.setSize(bs).setPos(bx, by);
+    bx -= bs + gap;
+    this.decalBtnBigger.setSize(bs).setPos(bx, by);
+    bx -= bs + gap;
+    this.decalBtnSmaller.setSize(bs).setPos(bx, by);
+  }
+
+  pickDecal() {
+    if (this.creator || this.angleOpen || this.colorsOpen || this.colorOpen || this.missionsOpen) return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg,image/jpg';
+    input.style.position = 'fixed';
+    input.style.left = '-9999px';
+    input.style.top = '0';
+    document.body.appendChild(input);
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      if (!/^image\/(png|jpe?g)$/i.test(file.type)) {
+        this.toastMsg('Please choose a PNG or JPG image');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => this.toastMsg('Could not read that file');
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => this.toastMsg('Could not read that image');
+        img.onload = () => this.addDecalFromImage(img, file.type);
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+    input.click();
+  }
+
+  addDecalFromImage(img, mime) {
+    if (!img.width || !img.height) {
+      this.toastMsg('Could not read that image');
+      return;
+    }
+    if (!Array.isArray(this.layout.decals)) this.layout.decals = [];
+    if (this.layout.decals.length >= MAX_DECALS) {
+      this.toastMsg(`Picture limit reached (${MAX_DECALS})`);
+      return;
+    }
+    const maxDim = 420;
+    const k = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const cw = Math.max(1, Math.round(img.width * k));
+    const ch = Math.max(1, Math.round(img.height * k));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, cw, ch);
+    const isPng = /png/i.test(mime || '');
+    let data;
+    try {
+      data = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.82);
+    } catch (e) {
+      this.toastMsg('Could not use that image');
+      return;
+    }
+    let w = 160;
+    let h = Math.round((w * img.height) / img.width);
+    if (h > 320) {
+      h = 320;
+      w = Math.max(24, Math.round((h * img.width) / img.height));
+    }
+    const decal = {
+      id: newDecalId(),
+      src: data,
+      x: TABLE.W / 2,
+      y: TABLE.H / 2,
+      w,
+      h,
+      rot: 0
+    };
+    this.pushUndo();
+    this.layout.decals.push(decal);
+    this.selected = null;
+    this.selectedDecal = decal.id;
+    this.mode = 'move';
+    setDraft(this.layout);
+    this.refresh();
+    this.toastMsg('Picture added — drag it to place it');
+    haptic('tick');
+  }
+
+  scaleDecal(f) {
+    const d = this.selectedDecalObj();
+    if (!d) return;
+    const nw = Math.max(24, Math.min(TABLE.W * 1.5, d.w * f));
+    const nh = Math.max(24, Math.min(TABLE.H * 1.5, d.h * f));
+    if (Math.abs(nw - d.w) < 0.5 && Math.abs(nh - d.h) < 0.5) return;
+    this.pushUndo();
+    d.w = nw;
+    d.h = nh;
+    setDraft(this.layout);
+    this.refresh();
+    haptic('tick');
+  }
+
+  rotateDecal() {
+    const d = this.selectedDecalObj();
+    if (!d) return;
+    this.pushUndo();
+    d.rot = (d.rot || 0) + Math.PI / 12;
+    setDraft(this.layout);
+    this.refresh();
+    haptic('tick');
+  }
+
+  deleteDecal() {
+    const d = this.selectedDecalObj();
+    if (!d) return;
+    this.pushUndo();
+    this.layout.decals = (this.layout.decals || []).filter((x) => x.id !== d.id);
+    this.selectedDecal = null;
+    setDraft(this.layout);
+    this.refresh();
+    haptic('tick');
+  }
+
+  closeDecalPanel() {
+    this.selectedDecal = null;
+    this.refresh();
+  }
+
+  hitTestDecal(pt) {
+    const list = this.layout.decals || [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (decalContains(list[i], pt.x, pt.y)) return i;
+    }
+    return -1;
+  }
+
   // ---------- layout ----------
 
   onResize(gameSize) {
@@ -1499,11 +1722,17 @@ export class MakerScene extends Phaser.Scene {
     const lay = computeLayout(w, h);
     this.lay = lay;
 
-    const strip = COARSE ? 114 : 104;
     const top = lay.hud.y + BAR_H;
-    const area = { x: 0, y: top, w, h: Math.max(140, h - top - strip) };
+    const sideW = Math.min(204, Math.max(136, Math.round(w * 0.42)));
+    this.sideW = sideW;
+    const area = {
+      x: sideW + 6,
+      y: top + 4,
+      w: Math.max(120, w - sideW - 10),
+      h: Math.max(140, h - top - 8)
+    };
     this.area = area;
-    this.stripH = strip;
+    this.stripH = 0;
     this.zoom = lay.landscape
       ? Math.min(area.w / TABLE.H, area.h / TABLE.W)
       : Math.min(area.w / TABLE.W, area.h / TABLE.H);
@@ -1517,7 +1746,7 @@ export class MakerScene extends Phaser.Scene {
     this.tableRoot.setScale(this.zoom);
     this.tableRoot.setRotation(rot);
 
-    this.layoutBars(lay, area, strip);
+    this.layoutBars(lay, area, 0);
     this.drawGrid();
     this.refresh();
     if (this.creator) this.layoutCreator();
@@ -1525,6 +1754,7 @@ export class MakerScene extends Phaser.Scene {
     if (this.colorsOpen) this.refreshColorsPanel();
     if (this.colorOpen) this.refreshColorPicker();
     if (this.missionsOpen) this.refreshMissionsPanel();
+    if (this.decalPanelVisible) this.refreshDecalPanel();
   }
 
   layoutBars(lay, area, strip) {
@@ -1548,7 +1778,7 @@ export class MakerScene extends Phaser.Scene {
     g.fillRect(w / 2, barTop + BAR_H - 2, w / 2, 2);
 
     const btns = [
-      this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear, this.btnExport,
+      this.btnUndo, this.btnClear, this.btnSnap, this.btnBg, this.btnBgClear, this.btnDecal, this.btnExport,
       this.btnSave, this.btnRotate, this.btnAngle, this.btnColors, this.btnMissions, this.btnTables, this.btnPlay
     ];
     const pad = 6;
@@ -1559,40 +1789,47 @@ export class MakerScene extends Phaser.Scene {
     const cyTop = barTop + BAR_H / 2 - 1;
     btns.forEach((b, i) => b.setSize(bw).setPos(startX + bw / 2 + i * (bw + gap), cyTop));
 
-    // bottom strip with the block palette
-    const sy = h - strip;
+    // left sidebar with the block palette so nothing covers the table
+    const sideW = this.sideW || Math.min(204, Math.max(136, Math.round(w * 0.42)));
+    const sy = barTop + BAR_H;
     const sg = this.stripGfx;
     sg.clear();
-    sg.fillStyle(0x0b0e2c, 0.96);
-    sg.fillRect(0, sy, w, strip);
     sg.fillStyle(0x03041a, 0.8);
-    sg.fillRect(0, sy - 4, w, 4);
+    sg.fillRect(sideW, sy, 4, h - sy);
+    sg.fillStyle(0x0b0e2c, 0.96);
+    sg.fillRect(0, sy, sideW, h - sy);
     sg.fillStyle(0x9a6bff, 0.8);
-    sg.fillRect(0, sy, w, 2);
+    sg.fillRect(sideW - 2, sy, 2, h - sy);
 
-    const n = BUILTIN_KINDS.length;
-    const chipPad = 8;
+    const pad = 8;
     const chipGap = 4;
-    const size = Math.min(40, (w - chipPad * 2 - chipGap * (n - 1)) / n);
-    const total = size * n + chipGap * (n - 1);
-    const cy1 = sy + 6 + size / 2;
+    const cols = sideW >= 150 ? 4 : 3;
+    const size = Math.min(34, Math.floor((sideW - pad * 2 - chipGap * (cols - 1)) / cols));
+    const gridW = size * cols + chipGap * (cols - 1);
+    const startX = (sideW - gridW) / 2 + size / 2;
+    const startY = sy + 14 + size / 2;
+    const cell = size + chipGap;
     BUILTIN_KINDS.forEach((kind, i) => {
-      this.chips[kind].setSize(size).setPos(w / 2 - total / 2 + size / 2 + i * (size + chipGap), cy1);
+      this.chips[kind].setSize(size).setPos(startX + (i % cols) * cell, startY + Math.floor(i / cols) * cell);
     });
+    const baseIdx = BUILTIN_KINDS.length;
+    const csize = Math.min(size, 30);
+    const ccell = csize + chipGap;
+    const cstartX = (sideW - (csize * cols + chipGap * (cols - 1))) / 2 + csize / 2;
+    const cstartY = startY + Math.ceil(baseIdx / cols) * cell + 6 + csize / 2;
+    const placeCustom = (chip, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      chip.setSize(csize).setPos(cstartX + col * ccell, cstartY + row * ccell);
+    };
+    placeCustom(this.btnNew, 0);
+    this.customChips.forEach((c, i) => placeCustom(c.chip, i + 1));
 
-    // second row: the block creator + one chip per saved custom block
-    const items = this.customChips.length + 1;
-    const cgap = 5;
-    const csize = Math.min(34, (w - chipPad * 2 - cgap * (items - 1)) / items);
-    const ctotal = csize * items + cgap * (items - 1);
-    const cy2 = cy1 + size / 2 + 8 + csize / 2;
-    this.btnNew.setSize(csize).setPos(w / 2 - ctotal / 2 + csize / 2, cy2);
-    this.customChips.forEach((c, i) => {
-      c.chip.setSize(csize).setPos(w / 2 - ctotal / 2 + csize / 2 + (i + 1) * (csize + cgap), cy2);
-    });
-
-    this.hintText.setPosition(w / 2, sy + strip - 12);
-    this.hintText.setFontSize(w < 420 ? 10 : 11);
+    const customRows = Math.ceil((1 + this.customChips.length) / cols);
+    const hintY = Math.min(h - 24, cstartY + (customRows - 1) * ccell + csize / 2 + 24);
+    this.hintText.setPosition(sideW / 2, hintY);
+    this.hintText.setFontSize(9);
+    this.hintText.setWordWrapWidth(Math.max(80, sideW - 12));
     this.updatePalette();
   }
 
@@ -1616,7 +1853,31 @@ export class MakerScene extends Phaser.Scene {
     g.clear();
     if (this.creator) return;
     const b = this.selectedBlock();
-    if (!b) return;
+    if (!b) {
+      const d = this.selectedDecalObj();
+      if (d) {
+        const pulse = 0.6 + 0.4 * Math.sin(time / 170);
+        const c = Math.cos(d.rot || 0);
+        const s = Math.sin(d.rot || 0);
+        const hw = d.w / 2 + 4;
+        const hh = d.h / 2 + 4;
+        const corners = [
+          [-hw, -hh],
+          [hw, -hh],
+          [hw, hh],
+          [-hw, hh]
+        ].map(([lx, ly]) => ({ x: d.x + lx * c - ly * s, y: d.y + lx * s + ly * c }));
+        g.lineStyle(2.5, 0xffffff, pulse);
+        for (let i = 0; i < 4; i++) {
+          const p = corners[i];
+          const q = corners[(i + 1) % 4];
+          g.lineBetween(p.x, p.y, q.x, q.y);
+        }
+        g.lineStyle(1.5, 0x2ee6ff, 0.9);
+        g.strokeCircle(d.x, d.y, 4);
+      }
+      return;
+    }
 
     const type = BLOCK_TYPES[b.type];
     const box = type.bounds(b);
@@ -1642,6 +1903,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   refresh() {
+    this.rebuildDecals();
     this.rebuildBlocks();
     this.rebuildCustomChips();
     if (this.lay) this.layoutBars(this.lay, this.area, this.stripH);
@@ -1682,6 +1944,7 @@ export class MakerScene extends Phaser.Scene {
     this.btnUndo.setActive(this.undoStack.length > 0);
     this.btnSnap.setActive(this.snapOn);
     this.btnBgClear.setActive(!!this.layout.bg);
+    if (this.btnDecal) this.btnDecal.setHot((this.layout.decals || []).length > 0);
   }
 
   selectedBlock() {
@@ -1707,11 +1970,15 @@ export class MakerScene extends Phaser.Scene {
     const b = this.selectedBlock();
     if (!b) {
       this.panel.setVisible(false);
-      this.palette.setVisible(!this.creator);
       this.panelTab = 'block';
+      const hasDecal = !!this.selectedDecalObj();
+      this.refreshDecalPanel();
+      this.palette.setVisible(!this.creator && !hasDecal);
       return;
     }
 
+    this.decalPanelVisible = false;
+    this.decalPanel.setVisible(false);
     this.panel.setVisible(true);
     this.palette.setVisible(false);
     const soundMode = this.panelTab === 'sound';
@@ -1765,74 +2032,76 @@ export class MakerScene extends Phaser.Scene {
   }
 
   layoutPanel(numCount, hasColor, soundMode = false) {
-    const w = this.lay.width;
-    const h = this.lay.height;
     const b = this.selectedBlock();
     if (!b) return;
 
-    const pw = Math.min(430, w - 12);
-    const ph = 46 + numCount * ROW_H + (hasColor ? 38 : 0) + (soundMode ? 70 : 0) + 8;
-    const px = w / 2 - pw / 2;
-    const py = h - this.stripH - ph - 6;
+    const pw = Math.max(124, Math.min(204, (this.sideW || 180) - 12));
+    const px = 6;
+    const py = this.area ? this.area.y : 58;
+    const ph = 74 + numCount * ROW_H + (hasColor ? 44 : 0) + (soundMode ? 78 : 0) + 8;
 
     const g = this.panelBg;
     g.clear();
     g.fillStyle(0x03041a, 0.85);
-    g.fillRoundedRect(px, py + 5, pw, ph, 16);
+    g.fillRoundedRect(px, py + 5, pw, ph, 14);
     g.fillStyle(0x0d0f2e, 0.97);
-    g.fillRoundedRect(px, py, pw, ph, 16);
+    g.fillRoundedRect(px, py, pw, ph, 14);
     g.lineStyle(2, 0x9a6bff, 0.9);
-    g.strokeRoundedRect(px, py, pw, ph, 16);
+    g.strokeRoundedRect(px, py, pw, ph, 14);
     g.lineStyle(1, 0x2ee6ff, 0.35);
     g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 12);
     g.lineStyle(1.5, 0xffffff, 0.13);
     g.strokeRoundedRect(px + 4, py + 4, pw - 8, 22, 10);
 
-    this.panelTitle.setPosition(px + 14, py + 22);
+    this.panelTitle.setPosition(px + 10, py + 20).setFontSize(pw < 170 ? 10 : 12);
 
-    // title-row action buttons, right aligned
-    const bs = 32;
-    let bx = px + pw - 14 - bs / 2;
-    this.btnDel.setSize(bs).setPos(bx, py + 22);
-    bx -= bs + 6;
-    this.btnDup.setSize(bs).setPos(bx, py + 22);
+    // action buttons in their own row under the title
+    const bs = pw >= 140 ? 26 : 22;
+    const gap = 3;
+    let bx = px + pw - 10 - bs / 2;
+    const by = py + 46;
+    this.btnDel.setSize(bs).setPos(bx, by);
+    bx -= bs + gap;
+    this.btnDup.setSize(bs).setPos(bx, by);
     if (!soundMode && isBlockRotatable(b)) {
-      bx -= bs + 6;
-      this.btnRot.setSize(bs).setPos(bx, py + 22);
+      bx -= bs + gap;
+      this.btnRot.setSize(bs).setPos(bx, by);
     }
-    bx -= bs + 6;
-    this.btnSound.setSize(bs).setPos(bx, py + 22);
+    bx -= bs + gap;
+    this.btnSound.setSize(bs).setPos(bx, by);
 
-    const plusX = px + pw - 30;
-    const minusX = px + pw - 104;
+    const rowTop = py + 74;
+    const plusX = px + pw - 14;
+    const minusX = px + pw - 58;
     const valueX = (plusX + minusX) / 2;
+    const labelSize = pw < 170 ? 9 : 10;
 
     this.rows.forEach((row, i) => {
       if (!row.field) return;
-      const cy = py + 46 + i * ROW_H + ROW_H / 2 - 4;
-      row.label.setPosition(px + 14, cy);
-      row.value.setPosition(valueX, cy);
-      row.minus.setSize(30).setPos(minusX, cy);
-      row.plus.setSize(30).setPos(plusX, cy);
+      const cy = rowTop + i * ROW_H + ROW_H / 2 - 4;
+      row.label.setPosition(px + 8, cy).setFontSize(labelSize);
+      row.value.setPosition(valueX, cy).setFontSize(pw < 170 ? 11 : 13);
+      row.minus.setSize(22).setPos(minusX, cy);
+      row.plus.setSize(22).setPos(plusX, cy);
     });
 
     const sg = this.swatchGfx;
     sg.clear();
     if (hasColor) {
       const f = this.swatchRow.field;
-      const cy = py + 46 + numCount * ROW_H + 16;
-      this.swatchRow.label.setPosition(px + 14, cy);
+      const cy = rowTop + numCount * ROW_H + 20;
+      this.swatchRow.label.setPosition(px + 8, cy).setFontSize(labelSize);
       const val = this.fieldValue(b, f);
-      const sx = px + 104;
-      const avail = px + pw - 20 - sx;
-      const sw = Math.min(130, Math.max(64, avail - 78));
+      const sx = px + 54;
+      const avail = px + pw - 10 - sx;
+      const sw = Math.max(28, Math.min(86, avail - 48));
       sg.fillStyle(val, 1);
       sg.fillRoundedRect(sx, cy - 13, sw, 26, 8);
       sg.lineStyle(2, 0xffffff, 0.85);
       sg.strokeRoundedRect(sx, cy - 13, sw, 26, 8);
-      this.swatchRow.hex.setText(colorHex(val)).setPosition(sx + sw + 10, cy);
+      this.swatchRow.hex.setText(colorHex(val)).setPosition(sx + sw + 6, cy).setFontSize(10);
       const zone = this.swatchRow.zones[0];
-      const zw = Math.min(avail, sw + 86);
+      const zw = Math.min(avail, sw + 58);
       zone.setPosition(sx + zw / 2, cy).setSize(zw, 34);
       if (zone.input && zone.input.hitArea) zone.input.hitArea.setSize(zw, 34);
     }
@@ -1840,33 +2109,36 @@ export class MakerScene extends Phaser.Scene {
     const wg = this.waveGfx;
     wg.clear();
     if (soundMode) {
-      const waveY = py + 46 + numCount * ROW_H + 18;
-      this.waveRow.label.setPosition(px + 14, waveY);
-      const startX = px + 104;
-      const avail = px + pw - 14 - startX;
+      const waveY = rowTop + numCount * ROW_H + 6;
+      this.waveRow.label.setPosition(px + 8, waveY).setFontSize(labelSize);
+      const wy = waveY + 26;
+      wg.fillStyle(0x080a26, 0.9);
+      wg.fillRoundedRect(px + 8, wy - 13, pw - 16, 28, 8);
+      const startX = px + 12;
+      const avail = pw - 24;
       const n = this.waveRow.zones.length;
-      const gap = Math.min(52, avail / n);
-      const chipW = Math.min(44, gap - 4);
+      const gapW = avail / n;
+      const chipW = Math.min(38, gapW - 3);
       const waves = sfxWaves();
       const cur = getSfx(b).wave;
       this.waveRow.zones.forEach((z, i) => {
-        const x = startX + (i + 0.5) * gap;
-        z.setPosition(x, waveY).setSize(chipW, 26);
-        if (z.input && z.input.hitArea) z.input.hitArea.setSize(chipW, 26);
+        const x = startX + (i + 0.5) * gapW;
+        z.setPosition(x, wy).setSize(chipW, 24);
+        if (z.input && z.input.hitArea) z.input.hitArea.setSize(chipW, 24);
         const on = waves[i].id === cur;
         wg.fillStyle(0x03041a, 0.85);
-        wg.fillRoundedRect(x - chipW / 2, waveY - 10, chipW, 26, 8);
+        wg.fillRoundedRect(x - chipW / 2, wy - 10, chipW, 24, 8);
         wg.fillStyle(on ? 0x2ee6ff : 0x151a44, on ? 0.28 : 1);
-        wg.fillRoundedRect(x - chipW / 2, waveY - 13, chipW, 26, 8);
+        wg.fillRoundedRect(x - chipW / 2, wy - 13, chipW, 24, 8);
         wg.lineStyle(on ? 2 : 1.5, on ? 0x2ee6ff : 0x4a4f8c, on ? 1 : 0.85);
-        wg.strokeRoundedRect(x - chipW / 2, waveY - 13, chipW, 26, 8);
-        this.waveRow.texts[i].setPosition(x, waveY).setFontSize(chipW < 34 ? 8 : 10);
+        wg.strokeRoundedRect(x - chipW / 2, wy - 13, chipW, 24, 8);
+        this.waveRow.texts[i].setPosition(x, wy - 1).setFontSize(chipW < 28 ? 7 : 8);
       });
 
-      const ty = py + ph - 30;
-      const tx = px + 14;
-      const tw = pw - 28;
-      const th = 32;
+      const ty = py + ph - 24;
+      const tx = px + 10;
+      const tw = pw - 20;
+      const th = 28;
       g.fillStyle(0x03041a, 0.85);
       g.fillRoundedRect(tx, ty - th / 2 + 4, tw, th, 16);
       g.fillStyle(0x2a1048, 0.95);
@@ -1875,7 +2147,7 @@ export class MakerScene extends Phaser.Scene {
       g.strokeRoundedRect(tx, ty - th / 2, tw, th, 16);
       this.btnTest.setPosition(tx + tw / 2, ty).setSize(tw, th);
       if (this.btnTest.input && this.btnTest.input.hitArea) this.btnTest.input.hitArea.setSize(tw, th);
-      this.testLabel.setPosition(tx + tw / 2, ty);
+      this.testLabel.setPosition(tx + tw / 2, ty).setFontSize(10);
     }
   }
 
@@ -2084,14 +2356,32 @@ export class MakerScene extends Phaser.Scene {
 
     const hit = this.hitTest(pt);
     if (hit < 0) {
-      if (this.selected !== null) {
+      const di = this.hitTestDecal(pt);
+      if (di >= 0) {
+        const d = this.layout.decals[di];
         this.selected = null;
+        this.selectedDecal = d.id;
+        this.drag = {
+          kind: 'decal',
+          id: d.id,
+          dx: d.x - pt.x,
+          dy: d.y - pt.y,
+          snapshot: JSON.stringify(this.layout),
+          pushed: false
+        };
+        this.refresh();
+        return;
+      }
+      if (this.selected !== null || this.selectedDecal) {
+        this.selected = null;
+        this.selectedDecal = null;
         this.refresh();
       }
       return;
     }
 
     if (this.selected !== hit) this.panelTab = 'block';
+    this.selectedDecal = null;
     this.selected = hit;
     const b = this.layout.blocks[hit];
     this.drag = {
@@ -2116,6 +2406,25 @@ export class MakerScene extends Phaser.Scene {
   onPointerMove(pointer) {
     if (!this.drag) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
+    if (this.drag.kind === 'decal') {
+      const d = this.selectedDecalObj();
+      if (!d) return;
+      let nx = Math.max(0, Math.min(TABLE.W, pt.x + this.drag.dx));
+      let ny = Math.max(0, Math.min(TABLE.H, pt.y + this.drag.dy));
+      if (this.snapOn) {
+        nx = Math.round(nx / GRID) * GRID;
+        ny = Math.round(ny / GRID) * GRID;
+      }
+      if (nx !== d.x || ny !== d.y) {
+        this.pushDragUndo();
+        d.x = nx;
+        d.y = ny;
+        const item = this.decalItems.find((it) => it.decal.id === d.id);
+        if (item) item.img.setPosition(nx, ny);
+        this.drawOverlay(this.time.now);
+      }
+      return;
+    }
     const b = this.selectedBlock();
     if (!b) return;
 
@@ -2171,7 +2480,9 @@ export class MakerScene extends Phaser.Scene {
     }
     this.layout = JSON.parse(this.undoStack.pop());
     if (typeof this.layout.bg !== 'string') this.layout.bg = null;
+    this.layout.decals = normalizeDecals(this.layout.decals);
     this.selected = null;
+    this.selectedDecal = null;
     this.applyTheme();
     this.refresh();
     haptic('tick');
@@ -2196,6 +2507,7 @@ export class MakerScene extends Phaser.Scene {
       this.mode = 'place';
       this.paletteKind = kind;
       this.selected = null;
+      this.selectedDecal = null;
       this.drawOverlay(0);
     }
     this.updatePalette();
@@ -2408,7 +2720,7 @@ export class MakerScene extends Phaser.Scene {
   toastMsg(text) {
     if (!this.toast || !this.lay) return;
     this.toast.setText(text);
-    this.toast.setPosition(this.lay.width / 2, this.area.y + 44);
+    this.toast.setPosition(this.area.x + this.area.w / 2, this.area.y + 44);
     this.toast.setAlpha(1);
     this.tweens.killTweensOf(this.toast);
     this.tweens.add({ targets: this.toast, alpha: 0, delay: 1200, duration: 400 });
