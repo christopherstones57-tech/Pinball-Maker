@@ -12,6 +12,8 @@ import {
   targetOffsets,
   localToWorld,
   customSize,
+  uphillPath,
+  UPHILL_WIDTH,
   SPINNER_RADIUS,
   ROLLOVER_A,
   ROLLOVER_B,
@@ -64,12 +66,41 @@ export class PinballSim {
     this.onRolloverHit = null;
     this.onBlockHit = null;
     this.onLightHit = null;
+    this.onRampLoop = null;
 
     // Solid segments: fixed walls plus slingshots, wall blocks and guides.
     this.segments = WALL_SEGMENTS.map((s) => ({ ...s }));
     this.blocks.forEach((b, i) => {
       for (const seg of blockSegments(b)) this.segments.push({ ...seg, block: i });
     });
+
+    // Guided uphill loop ramps: the ball is captured at the ramp mouth and
+    // rides the track up and around its loop before leaving at the exit lip.
+    this.uphill = [];
+    this.blocks.forEach((b, i) => {
+      if (b.type !== 'uphillL' && b.type !== 'uphillR') return;
+      const pts = localToWorld(b, uphillPath(b));
+      const cum = [0];
+      for (let k = 1; k < pts.length; k++) {
+        cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y));
+      }
+      const len = b.len ?? 150;
+      const steps = 28;
+      const rampIdx = Math.max(2, Math.round(len / 12));
+      const rampLen = cum[rampIdx] ?? len;
+      const loopLen = (cum[rampIdx + steps] ?? cum[cum.length - 1]) - rampLen;
+      this.uphill.push({
+        i,
+        b,
+        pts,
+        cum,
+        total: cum[cum.length - 1],
+        rampLen,
+        loopLen,
+        loops: Math.max(1, Math.round(b.loops ?? 1))
+      });
+    });
+    this.ride = null;
 
     // Per-block runtime state.
     this.rt = this.blocks.map((b) => {
@@ -154,6 +185,7 @@ export class PinballSim {
     this.flippers.R.active = false;
     this.flippers.L.stuck = 0;
     this.flippers.R.stuck = 0;
+    this.ride = null;
     for (const rt of this.rt) {
       rt.flash = 0;
       if (rt.targets) {
@@ -256,6 +288,11 @@ export class PinballSim {
     const b = this.ball;
     if (!b.active) return;
 
+    if (this.ride) {
+      this.updateRide(dt);
+      return;
+    }
+
     b.inLane = b.x > TABLE.lane.x0 - 2 && b.y > TABLE.lane.top - 10;
 
     // The plunger is a spring: holding it pulls the ball down the lane, and
@@ -290,6 +327,7 @@ export class PinballSim {
     b.x += b.vx * dt;
     b.y += b.vy * dt;
 
+    if (this.checkUphillCapture(b)) return;
     this.collideWalls(b);
     this.collideTargets(b);
     this.collideBumpers(b);
@@ -315,6 +353,82 @@ export class PinballSim {
         f.angVel = 0;
       }
     }
+  }
+
+  // Catch the ball as it rolls into an uphill ramp's mouth, heading up the ramp.
+  checkUphillCapture(b) {
+    if (this.ride) return false;
+    for (const tr of this.uphill) {
+      const blk = tr.b;
+      const c = Math.cos(blk.rot || 0);
+      const s = Math.sin(blk.rot || 0);
+      const dx = b.x - blk.x;
+      const dy = b.y - blk.y;
+      const lx = dx * c + dy * s;
+      const ly = -dx * s + dy * c;
+      const mouth = UPHILL_WIDTH / 2 + 4;
+      if (lx < -10 || lx > 36 || Math.abs(ly) > mouth) continue;
+      const vAlong = b.vx * c + b.vy * s;
+      if (vAlong < 12) continue;
+      const raw = Math.max(420, Math.min(820, 360 + vAlong * 0.55));
+      const speed = Math.max(280, raw * this.angleSpeed);
+      this.ride = {
+        tr,
+        s: Math.max(0, Math.min(lx, 32)),
+        speed,
+        loopsDone: 0
+      };
+      b.inLane = false;
+      this.setRidePos(this.ride);
+      return true;
+    }
+    return false;
+  }
+
+  setRidePos(ride) {
+    const tr = ride.tr;
+    const pts = tr.pts;
+    const cum = tr.cum;
+    const s = Math.max(0, Math.min(tr.total, ride.s));
+    let i = 0;
+    while (i + 2 < cum.length && cum[i + 1] < s) i++;
+    const a = pts[i];
+    const q = pts[Math.min(pts.length - 1, i + 1)];
+    const segLen = cum[i + 1] - cum[i] || 1;
+    const t = Math.max(0, Math.min(1, (s - cum[i]) / segLen));
+    const b = this.ball;
+    b.x = a.x + (q.x - a.x) * t;
+    b.y = a.y + (q.y - a.y) * t;
+    const dx = q.x - a.x;
+    const dy = q.y - a.y;
+    const l = Math.hypot(dx, dy) || 1;
+    b.vx = (dx / l) * ride.speed;
+    b.vy = (dy / l) * ride.speed;
+  }
+
+  updateRide(dt) {
+    const ride = this.ride;
+    const tr = ride.tr;
+    if (ride.s < tr.rampLen) {
+      // climbing the ramp costs a little speed
+      ride.speed = Math.max(300 * Math.max(0.75, this.angleSpeed), ride.speed - 150 * this.angleScale * dt);
+    }
+    ride.s += ride.speed * dt;
+    while (ride.loopsDone < tr.loops && ride.s >= tr.rampLen + tr.loopLen * (ride.loopsDone + 1)) {
+      ride.loopsDone += 1;
+      const rt = this.rt[tr.i];
+      if (rt) rt.flash = 1;
+      if (this.onRampLoop) this.onRampLoop(tr.i);
+    }
+    if (ride.s >= tr.total) {
+      ride.s = tr.total;
+      this.setRidePos(ride);
+      this.ball.vx *= 0.9;
+      this.ball.vy *= 0.9;
+      this.ride = null;
+      return;
+    }
+    this.setRidePos(ride);
   }
 
   collideWalls(b) {

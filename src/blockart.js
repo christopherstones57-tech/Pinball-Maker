@@ -3,7 +3,17 @@
 // style as the bumpers, flippers and walls. Textures are keyed by the settings
 // that change their look, so editing a block simply bakes a new variant.
 
-import { BLOCK_TYPES, guidePoints, slingPoints, rampPaths, railsPath, TARGET_HALF_H, TARGET_HALF_W } from './blocks.js';
+import {
+  BLOCK_TYPES,
+  guidePoints,
+  slingPoints,
+  rampPaths,
+  railsPath,
+  uphillPath,
+  UPHILL_WIDTH,
+  TARGET_HALF_H,
+  TARGET_HALF_W
+} from './blocks.js';
 
 const SS = 4; // supersampling: texture pixels per world unit
 
@@ -845,6 +855,127 @@ export function makeRailsTexture(scene, b) {
   return { key, w, h, ox: -minX / w, oy: -minY / h };
 }
 
+// --- uphill loop ramps -----------------------------------------------------
+
+export function makeUphillTexture(scene, b) {
+  const len = b.len ?? 150;
+  const R = b.radius ?? 46;
+  const loops = Math.max(1, Math.round(b.loops ?? 1));
+  const dir = b.type === 'uphillL' ? -1 : 1;
+  const width = UPHILL_WIDTH;
+  const color = typeof b.color === 'number' ? b.color : b.type === 'uphillL' ? 0x2ee6ff : 0xff3fb4;
+  const col = hex(color);
+  const key = `blk-uphill-${dir}-${color}-${len}-${R}-${loops}`;
+  const pts = uphillPath(b);
+  const pad = 22;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const minX = Math.min(...xs) - pad;
+  const minY = Math.min(...ys) - pad;
+  const w = Math.max(8, Math.max(...xs) - minX + pad);
+  const h = Math.max(8, Math.max(...ys) - minY + pad);
+  const loc = (x, y) => ({ x: x - minX, y: y - minY });
+  const a = loc(0, 0);
+  const e = loc(len, 0);
+  const exit = loc(len + 34, 0);
+  const cx = e.x;
+  const cy = e.y + dir * R;
+  const loopPts = [];
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const ang = dir < 0 ? Math.PI / 2 - (i / steps) * Math.PI * 2 : -Math.PI / 2 + (i / steps) * Math.PI * 2;
+    loopPts.push({ x: cx + Math.cos(ang) * R, y: cy + Math.sin(ang) * R });
+  }
+  const hot = hex(lighten(color, 0.55));
+
+  bake(scene, key, w, h, (ctx) => {
+    // ramp bed, cross slats and side rails
+    ctx.strokeStyle = 'rgba(10,8,34,0.92)';
+    ctx.lineWidth = width + 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(e.x, e.y);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.5;
+    for (let x = 12; x < len - 8; x += 16) {
+      ctx.beginPath();
+      ctx.moveTo(a.x + x, a.y - width / 2 + 3);
+      ctx.lineTo(a.x + x, a.y + width / 2 - 3);
+      ctx.stroke();
+    }
+    // boost chevrons pointing up the ramp
+    ctx.strokeStyle = hot;
+    ctx.lineWidth = 2.6;
+    for (let x = 18; x < len - 10; x += 28) {
+      ctx.beginPath();
+      ctx.moveTo(a.x + x - 6, a.y - 7);
+      ctx.lineTo(a.x + x + 3, a.y);
+      ctx.lineTo(a.x + x - 6, a.y + 7);
+      ctx.stroke();
+    }
+    neonLine(ctx, [{ x: a.x, y: a.y - width / 2 }, { x: e.x, y: e.y - width / 2 }], col, 2.6);
+    neonLine(ctx, [{ x: a.x, y: a.y + width / 2 }, { x: e.x, y: e.y + width / 2 }], col, 2.6);
+
+    // loop track with twin rails
+    ctx.strokeStyle = 'rgba(10,8,34,0.9)';
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(loopPts[0].x, loopPts[0].y);
+    for (let i = 1; i < loopPts.length; i++) ctx.lineTo(loopPts[i].x, loopPts[i].y);
+    ctx.stroke();
+    const outer = [];
+    const inner = [];
+    for (const p of loopPts) {
+      const dx = p.x - cx;
+      const dy = p.y - cy;
+      const d = Math.hypot(dx, dy) || 1;
+      outer.push({ x: p.x + (dx / d) * 4, y: p.y + (dy / d) * 4 });
+      inner.push({ x: p.x - (dx / d) * 4, y: p.y - (dy / d) * 4 });
+    }
+    neonLine(ctx, outer, col, 2.2);
+    neonLine(ctx, inner, col, 2.2);
+
+    // loop hub
+    ctx.fillStyle = col;
+    ctx.globalAlpha = 0.24;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.2 + 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = hot;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.16, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // exit lip arrow
+    ctx.strokeStyle = hot;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(exit.x - 8, exit.y - 7);
+    ctx.lineTo(exit.x + 1, exit.y);
+    ctx.lineTo(exit.x - 8, exit.y + 7);
+    ctx.stroke();
+
+    // entry mouth
+    ctx.fillStyle = '#0a1030';
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, 5.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, 2, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  return { key, w, h, ox: -minX / w, oy: -minY / h };
+}
+
 // Warm every texture a layout needs, so scene building never waits on art.
 export function makeBlockTextures(scene, blocks) {
   makeSpinnerTextures(scene);
@@ -865,6 +996,7 @@ export function makeBlockTextures(scene, blocks) {
     } else if (b.type === 'guide') makeGuideTexture(scene, b);
     else if (b.type === 'ramp') makeRampTexture(scene, b);
     else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') makeRailsTexture(scene, b);
+    else if (b.type === 'uphillL' || b.type === 'uphillR') makeUphillTexture(scene, b);
     else if (b.type === 'wall') makeWallTexture(scene, b);
     else if (b.type === 'light') makeLightTexture(scene, b);
   }

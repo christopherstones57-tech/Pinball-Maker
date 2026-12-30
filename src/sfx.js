@@ -130,6 +130,8 @@ const BLOCK_SFX_DEFAULTS = {
   rails: { pitch: 520, wave: 'triangle', decay: 0.14, sweep: 260, noise: 0.1 },
   loopL: { pitch: 520, wave: 'triangle', decay: 0.14, sweep: 260, noise: 0.1 },
   loopR: { pitch: 520, wave: 'triangle', decay: 0.14, sweep: 260, noise: 0.1 },
+  uphillL: { pitch: 420, wave: 'triangle', decay: 0.22, sweep: 900, noise: 0.06 },
+  uphillR: { pitch: 460, wave: 'triangle', decay: 0.22, sweep: 940, noise: 0.06 },
   custom: { pitch: 880, wave: 'sine', decay: 0.16, sweep: 320, noise: 0.02 }
 };
 

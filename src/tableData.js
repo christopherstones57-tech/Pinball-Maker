@@ -11,6 +11,7 @@ import {
   guidePoints,
   rampPaths,
   railsPath,
+  uphillPath,
   localToWorld,
   SPINNER_RADIUS
 } from './blocks.js';
@@ -126,6 +127,9 @@ function drawThumbBlock(ctx, b, k) {
   } else if (visible === 'rails' || visible === 'loopL' || visible === 'loopR') {
     ctx.lineWidth = 1.6;
     strokePath(ctx, localToWorld(b, railsPath(b)), k);
+  } else if (visible === 'uphillL' || visible === 'uphillR') {
+    ctx.lineWidth = 1.6;
+    strokePath(ctx, localToWorld(b, uphillPath(b)), k);
   } else if (visible === 'rollover') {
     ctx.save();
     ctx.translate(b.x * k, b.y * k);

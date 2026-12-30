@@ -12,6 +12,7 @@ import {
   makeGuideTexture,
   makeRampTexture,
   makeRailsTexture,
+  makeUphillTexture,
   makeWallTexture,
   makeLightTexture,
   makeCustomTextures
@@ -111,6 +112,11 @@ export class BlockView {
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
       const glowColor = b.color ?? (b.type === 'loopL' ? 0x2ee6ff : 0xff3fb4);
       this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, glowColor);
+    } else if (b.type === 'uphillL' || b.type === 'uphillR') {
+      const art = makeUphillTexture(s, b);
+      this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
+      const glowColor = b.color ?? (b.type === 'uphillL' ? 0x2ee6ff : 0xff3fb4);
+      this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, glowColor);
     } else if (b.type === 'wall') {
       const art = makeWallTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h);
@@ -180,6 +186,8 @@ export class BlockView {
         ambient = 0.05;
       } else if (kind === 'rails' || kind === 'loopL' || kind === 'loopR') {
         ambient = 0.06;
+      } else if (kind === 'uphillL' || kind === 'uphillR') {
+        ambient = 0.07 + 0.04 * Math.sin(t / 480 + b.x * 0.01);
       }
       this.glow.setAlpha(Math.min(1, ambient + 0.9 * (flash || 0)));
     }

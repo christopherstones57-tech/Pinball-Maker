@@ -13,7 +13,7 @@ Pinball Maker is a neon-lit HD pinball game and table builder in one.
 
 **Look and sound** are generated in code: 3D-styled glowing bumpers, flippers and cabinet with bloom, reflections and animated light shows, a one-way gate at the top of the plunger lane, an animated pixel scoreboard (bumpers firing, combo meter, lit lanes, multiball indicator, pixel equalizer), eight selectable pinballs with their own looks and physics (steel, chrome, neon orb, golden, rubber, heavy iron, comet and rainbow), a table angle from 3° to 10° that changes how fast the ball plays, and synthesized sound effects for every block and event with editable per-block pitch, waveform, decay, sweep and noise plus master volume and mute.
 
-**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, import it as the table background, and hit Play to preview instantly.
+**Build your own table** in the Table Maker: choose from a full library of blocks — round bumpers, slingshots, drop target banks, spinners, rollover lanes, ramp guides, wall segments, ramp builder, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks and decorative lights — each with its own settings panel for size, bounce, points, colours and more. Drag, grid-snap, rotate, duplicate, delete and undo, export a transparent empty-table PNG to draw a custom background over in GIMP or another art app, import it as the table background, and hit Play to preview instantly.
 
 **Design custom blocks** in the block creator: pick a shape (bumper, target, wall, spinner or light), colour, glow, size, bounce, point value and sound, name it, and save it to your custom palette beside the built-ins.
 
@@ -40,7 +40,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Neon bloom, reflections, particle sparks, chase light shows and screen shake
 - Full built-in block library with editable settings
 - Custom block creator with its own palette
-- Ramp builder and loop-the-loop rails with left and right loop blocks
+- Ramp builder, loop-the-loop rails and uphill loop ramps that carry the ball up and around a left or right loop
 - Up to 5 saved tables with thumbnail previews
 - Two-screens-high tables with a fast ball-following camera that zooms out at speed to keep the ball and flippers in view
 - New tables start completely empty, ready for your own layout

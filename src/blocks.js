@@ -203,6 +203,56 @@ function railsBounds(b) {
   return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
 }
 
+// Uphill loop ramps: a straight ramp climbing forward from the anchor, tangent
+// to a loop that curls to the left (uphillL) or right (uphillR) of the track,
+// with a short exit lip beyond the loop.
+export const UPHILL_WIDTH = 38;
+
+function uphillDir(b) {
+  return b.type === 'uphillL' ? -1 : 1;
+}
+
+export function uphillPath(b) {
+  const len = b.len ?? 150;
+  const R = b.radius ?? 46;
+  const loops = Math.max(1, Math.round(b.loops ?? 1));
+  const dir = uphillDir(b);
+  const pts = [{ x: 0, y: 0 }];
+  const n = Math.max(2, Math.round(len / 12));
+  for (let i = 1; i <= n; i++) pts.push({ x: (len * i) / n, y: 0 });
+  const steps = 28;
+  const total = steps * loops;
+  for (let i = 1; i <= total; i++) {
+    const a = dir < 0 ? Math.PI / 2 - (i / steps) * Math.PI * 2 : -Math.PI / 2 + (i / steps) * Math.PI * 2;
+    pts.push({ x: len + Math.cos(a) * R, y: dir * R + Math.sin(a) * R });
+  }
+  pts.push({ x: len + 34, y: 0 });
+  return pts;
+}
+
+export function uphillLoopCenter(b) {
+  const len = b.len ?? 150;
+  const R = b.radius ?? 46;
+  return localToWorld(b, [{ x: len, y: uphillDir(b) * R }])[0];
+}
+
+function uphillHit(b, x, y, pad) {
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const lx = (x - b.x) * c + (y - b.y) * s;
+  const ly = -(x - b.x) * s + (y - b.y) * c;
+  return distToPolyline(lx, ly, uphillPath(b)) <= Math.max(12, UPHILL_WIDTH / 2) + pad;
+}
+
+function uphillBounds(b) {
+  const pts = localToWorld(b, uphillPath(b));
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+}
+
 export function targetOffsets(b) {
   const count = Math.max(1, Math.round(b.count ?? 3));
   const out = [];
@@ -239,6 +289,17 @@ export function railsLoopFields() {
     num('loops', 'LOOPS', 1, 3, 1),
     num('radius', 'SIZE', 34, 80, 4),
     num('len', 'LEAD-IN', 40, 200, 10),
+    colorField(),
+    angleField()
+  ];
+}
+
+export function uphillFields() {
+  return [
+    num('loops', 'LOOPS', 1, 3, 1),
+    num('radius', 'LOOP SIZE', 34, 72, 4),
+    num('len', 'RAMP LENGTH', 80, 220, 10),
+    num('points', 'POINTS', 100, 1000, 50),
     colorField(),
     angleField()
   ];
@@ -518,6 +579,30 @@ export const BLOCK_TYPES = {
     fields: railsLoopFields(),
     hit: railsHit,
     bounds: railsBounds
+  },
+
+  uphillL: {
+    label: 'UPHILL LOOP L',
+    short: 'UPHILL L',
+    icon: 'iteration-ccw',
+    tint: 0x2ee6ff,
+    rotatable: true,
+    defaults: () => ({ rot: -Math.PI / 2, loops: 1, radius: 46, len: 150, points: 500, color: 0x2ee6ff }),
+    fields: uphillFields(),
+    hit: uphillHit,
+    bounds: uphillBounds
+  },
+
+  uphillR: {
+    label: 'UPHILL LOOP R',
+    short: 'UPHILL R',
+    icon: 'iteration-cw',
+    tint: 0xff3fb4,
+    rotatable: true,
+    defaults: () => ({ rot: -Math.PI / 2, loops: 1, radius: 46, len: 150, points: 500, color: 0xff3fb4 }),
+    fields: uphillFields(),
+    hit: uphillHit,
+    bounds: uphillBounds
   },
 
   custom: {

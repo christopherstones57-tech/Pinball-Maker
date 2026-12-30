@@ -17,6 +17,7 @@ import { makeUiTextures } from '../uiart.js';
 import { normalizeTableColors, lightenColor, darkenColor } from '../palette.js';
 import { loadActiveLayout, getActiveTableId, getActiveTableName, loadHighScore, saveHighScore } from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
+import { uphillLoopCenter } from '../blocks.js';
 import { BlockView } from '../blockview.js';
 import { Hud } from '../hud.js';
 import { registerIcons } from '../icons.js';
@@ -157,6 +158,7 @@ export class PlayScene extends Phaser.Scene {
     this.sim.onSpinnerScore = (i, points) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x4dffb8, 'spinner', points);
     this.sim.onRolloverHit = (i) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x9a6bff, 'rollover');
     this.sim.onBlockHit = (i, power) => this.onBlockCollision(i, power);
+    this.sim.onRampLoop = (i) => this.onRampLoop(i);
     this.sim.onLightHit = (i) => {
       this.playBlockSfxThrottled(i, 140, 0.6);
       if (this.hud) this.hud.lightLane(i);
@@ -2144,6 +2146,18 @@ export class PlayScene extends Phaser.Scene {
     if (now - last < minMs) return;
     this.sfxTimes.set(i, now);
     playBlockSound(this.layout.blocks[i], level);
+  }
+
+  onRampLoop(i) {
+    const b = this.layout.blocks[i];
+    if (!b) return;
+    const col = b.color ?? (b.type === 'uphillL' ? 0x2ee6ff : 0xff3fb4);
+    const c = uphillLoopCenter(b);
+    this.addScore(b.points ?? 500, c.x, c.y - 20, col);
+    this.spawnSparks(c.x, c.y, col, 16, 520);
+    this.addShake(2, 0.18);
+    playBlockSound(b);
+    haptic('bumper');
   }
 
   onBlockCollision(i, power) {
