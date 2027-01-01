@@ -25,7 +25,7 @@ import {
   addLeaderboardScore
 } from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
-import { uphillLoopCenter, isBumperBlock } from '../blocks.js';
+import { uphillLoopCenter, isBumperBlock, localToWorld, jumpRampSize, jumpTargetParts } from '../blocks.js';
 import { preloadTargetArt } from '../targetart.js';
 import {
   getMusicSettings,
@@ -210,6 +210,8 @@ export class PlayScene extends Phaser.Scene {
     this.sim.onRolloverHit = (i) => this.onBlockScore(i, this.layout.blocks[i].color ?? 0x9a6bff, 'rollover');
     this.sim.onBlockHit = (i, power) => this.onBlockCollision(i, power);
     this.sim.onRampLoop = (i) => this.onRampLoop(i);
+    this.sim.onJumpRamp = (i) => this.onJumpRamp(i);
+    this.sim.onJumpTargetHit = (i) => this.onJumpTargetHit(i);
     this.sim.onCraneRelease = (i) => this.onCraneRelease(i);
     this.sim.onLightHit = (i) => {
       this.playBlockSfxThrottled(i, 140, 0.6);
@@ -3117,6 +3119,32 @@ export class PlayScene extends Phaser.Scene {
     playBlockSound(b);
     haptic('bumper');
     this.progressMission('loop');
+  }
+
+  onJumpRamp(i) {
+    const b = this.layout.blocks[i];
+    if (!b) return;
+    const { len } = jumpRampSize(b);
+    const end = localToWorld(b, [{ x: len, y: 0 }])[0];
+    const col = 0xd4ebff;
+    this.addScore(b.points ?? 300, end.x, end.y - 26, col);
+    this.spawnSparks(end.x, end.y, col, 16, 560);
+    this.addShake(1.6, 0.14);
+    playBlockSound(b);
+    haptic('bumper');
+  }
+
+  onJumpTargetHit(i) {
+    const b = this.layout.blocks[i];
+    if (!b) return;
+    const p = jumpTargetParts(b);
+    const c = localToWorld(b, [{ x: 0, y: p.targetY }])[0];
+    const col = 0xff5a5a;
+    this.addScore(b.points ?? 2500, c.x, c.y - 32, col);
+    this.spawnSparks(c.x, c.y, 0xffd2b0, 18, 560);
+    this.addShake(2.4, 0.2);
+    playBlockSound(b);
+    haptic('bumper');
   }
 
   onCraneRelease(i) {

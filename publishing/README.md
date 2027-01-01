@@ -10,6 +10,10 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.3
+
+Pinball Maker 0.7.3 adds a stainless steel jump ramp that rides the ball up and launches it off the top lip, plus a solid bullseye jump target with solid chrome posts and a player-selected big score that flashes when hit. The PNG drop target now only drops when struck from the front; hits to its back bounce off it.
+
 ## What's new in 0.7.2
 
 Pinball Maker 0.7.2 adds a photographic drop target block built from two PNG images — one raised target and one empty frame — that drops when the ball hits it, scores, and resets after its delay like the other drop targets.

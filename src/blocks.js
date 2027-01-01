@@ -28,6 +28,41 @@ export const TARGET_SPACING = 26;
 export const TARGET_HALF_H = 5;
 export const TARGET_HALF_W = 10;
 export const DROP_TARGET_ASPECT = 2;
+export const JUMP_TARGET_ASPECT = 70 / 120;
+
+export function jumpRampSize(b) {
+  return {
+    len: Math.max(90, Math.min(220, b.len ?? 140)),
+    w: Math.max(44, Math.min(84, b.width ?? 64))
+  };
+}
+
+export function jumpRampPath(b) {
+  const { len } = jumpRampSize(b);
+  return [
+    { x: 0, y: 0 },
+    { x: len, y: 0 }
+  ];
+}
+
+export function jumpTargetSize(b) {
+  const w = Math.max(64, Math.min(140, b.width ?? 96));
+  return { w, h: w * JUMP_TARGET_ASPECT };
+}
+
+export function jumpTargetParts(b) {
+  const { w, h } = jumpTargetSize(b);
+  return {
+    w,
+    h,
+    postX: w * 0.4,
+    postR: Math.max(4, w * 0.045),
+    postTopY: -h * 0.3,
+    postBottomY: h * 0.36,
+    targetY: h * 0.115,
+    targetR: w * 0.145
+  };
+}
 
 // Display size of the PNG drop-target block, keeping the artwork's 1:2 aspect.
 export function dropTargetSize(b) {
@@ -349,6 +384,50 @@ function dropTargetBounds(b) {
   return { x: b.x - bw / 2, y: b.y - bh / 2, w: bw, h: bh };
 }
 
+function orientedRect(b, x0, y0, x1, y1) {
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const corners = [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1]
+  ].map(([lx, ly]) => ({ x: b.x + lx * c - ly * s, y: b.y + lx * s + ly * c }));
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  const mx = Math.min(...xs);
+  const my = Math.min(...ys);
+  return { x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my };
+}
+
+function jumpRampHit(b, x, y, pad) {
+  const { len, w } = jumpRampSize(b);
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const lx = (x - b.x) * c + (y - b.y) * s;
+  const ly = -(x - b.x) * s + (y - b.y) * c;
+  return lx >= -16 - pad && lx <= len + 14 + pad && Math.abs(ly) <= w / 2 + 10 + pad;
+}
+
+function jumpRampBounds(b) {
+  const { len, w } = jumpRampSize(b);
+  return orientedRect(b, -16, -w / 2 - 10, len + 14, w / 2 + 10);
+}
+
+function jumpTargetHit(b, x, y, pad) {
+  const { w, h } = jumpTargetSize(b);
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const lx = (x - b.x) * c + (y - b.y) * s;
+  const ly = -(x - b.x) * s + (y - b.y) * c;
+  return Math.abs(lx) <= w / 2 + pad && Math.abs(ly) <= h / 2 + pad;
+}
+
+function jumpTargetBounds(b) {
+  const { w, h } = jumpTargetSize(b);
+  return orientedRect(b, -w / 2, -h / 2, w / 2, h / 2);
+}
+
 // Magnet crane: the pivot sits at the block position, the arm reaches out
 // along its rotation and the magnet tip at the far end grabs the ball.
 export function craneTip(b, angle = b.rot || 0) {
@@ -555,6 +634,22 @@ export const BLOCK_TYPES = {
     ],
     hit: dropTargetHit,
     bounds: dropTargetBounds
+  },
+
+  jumpTarget: {
+    label: 'JUMP TARGET',
+    short: 'JUMP TARGET',
+    icon: 'target',
+    tint: 0xd72626,
+    rotatable: true,
+    defaults: () => ({ rot: 0, width: 96, points: 2500 }),
+    fields: [
+      num('width', 'WIDTH', 64, 140, 8),
+      num('points', 'POINTS', 500, 10000, 500),
+      angleField()
+    ],
+    hit: jumpTargetHit,
+    bounds: jumpTargetBounds
   },
 
   targetStar: {
@@ -798,6 +893,23 @@ export const BLOCK_TYPES = {
       const y0 = Math.min(...ys);
       return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
     }
+  },
+
+  jumpRamp: {
+    label: 'JUMP RAMP',
+    short: 'JUMP RAMP',
+    icon: 'route',
+    tint: 0xbfd6e6,
+    rotatable: true,
+    defaults: () => ({ rot: -Math.PI / 2, len: 140, width: 64, points: 300 }),
+    fields: [
+      num('len', 'LENGTH', 90, 220, 10),
+      num('width', 'WIDTH', 44, 84, 4),
+      num('points', 'POINTS', 50, 1000, 50),
+      angleField()
+    ],
+    hit: jumpRampHit,
+    bounds: jumpRampBounds
   },
 
   rails: {

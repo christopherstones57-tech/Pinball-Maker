@@ -9,6 +9,8 @@ import {
   BLOCK_TYPES,
   isBumperBlock,
   dropTargetSize,
+  jumpRampSize,
+  jumpTargetParts,
   slingPoints,
   guidePoints,
   rampPaths,
@@ -139,6 +141,38 @@ function drawThumbBlock(ctx, b, k) {
     ctx.globalAlpha = 1;
     ctx.fillRect((-w * 0.34) * k, (-h / 2 + h * 0.08) * k, w * 0.68 * k, h * 0.14 * k);
     ctx.restore();
+  } else if (visible === 'jumpRamp') {
+    const { len, w } = jumpRampSize(b);
+    const pts = localToWorld(b, [
+      { x: 0, y: 0 },
+      { x: len, y: 0 }
+    ]);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(2, w * k * 0.72);
+    ctx.strokeStyle = 'rgba(176,196,210,0.55)';
+    strokePath(ctx, pts, k);
+  } else if (visible === 'jumpTarget') {
+    const p = jumpTargetParts(b);
+    const pts = localToWorld(b, [
+      { x: -p.postX, y: p.postTopY },
+      { x: -p.postX, y: p.postBottomY },
+      { x: p.postX, y: p.postTopY },
+      { x: p.postX, y: p.postBottomY },
+      { x: 0, y: p.targetY }
+    ]);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.2, p.postR * 2 * k);
+    ctx.strokeStyle = 'rgba(205,214,221,0.85)';
+    strokePath(ctx, [pts[0], pts[1]], k);
+    strokePath(ctx, [pts[2], pts[3]], k);
+    ctx.fillStyle = '#d72626';
+    ctx.beginPath();
+    ctx.arc(pts[4].x * k, pts[4].y * k, Math.max(1.5, p.targetR * k), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f4ebd7';
+    ctx.beginPath();
+    ctx.arc(pts[4].x * k, pts[4].y * k, Math.max(0.8, p.targetR * 0.55 * k), 0, Math.PI * 2);
+    ctx.fill();
   } else if (visible === 'targetStar') {
     ctx.save();
     ctx.translate(b.x * k, b.y * k);

@@ -433,7 +433,7 @@ export class PlayerSelectScene extends Phaser.Scene {
     for (const b of blocks) {
       if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
       const shape = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : b.type;
-      if (!['bumper', 'sling', 'light', 'targets', 'targetSingle', 'targetDrop', 'rollover', 'spinner'].includes(shape)) continue;
+      if (!['bumper', 'sling', 'light', 'targets', 'targetSingle', 'targetDrop', 'jumpRamp', 'jumpTarget', 'rollover', 'spinner'].includes(shape)) continue;
       const x = ox + b.x * sx;
       const y = oy + b.y * sy;
       const col = typeof b.color === 'number' ? b.color : cols[drawn % cols.length];
@@ -445,6 +445,14 @@ export class PlayerSelectScene extends Phaser.Scene {
         g.fillRect(x - 5 * sx, y - 9 * sy, 10 * sx, 18 * sy);
         g.fillStyle(0xffffff, 0.85);
         g.fillRect(x - 3 * sx, y - 7 * sy, 6 * sx, 11 * sy);
+      } else if (shape === 'jumpTarget') {
+        g.fillStyle(0xd72626, 0.9);
+        g.fillCircle(x, y, Math.max(2, 12 * sx));
+        g.fillStyle(0xf4ebd7, 0.9);
+        g.fillCircle(x, y, Math.max(1, 6 * sx));
+      } else if (shape === 'jumpRamp') {
+        g.fillStyle(0xbfd6e6, 0.65);
+        g.fillRect(x - 5 * sx, y - 12 * sy, 10 * sx, 24 * sy);
       } else {
         g.fillStyle(col, 0.85);
         g.fillRect(x - 8 * sx, y - 3 * sy, 16 * sx, Math.max(2, 6 * sy));

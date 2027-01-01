@@ -11,6 +11,8 @@ import {
   makeRolloverTexture,
   makeGuideTexture,
   makeRampTexture,
+  makeJumpRampTexture,
+  makeJumpTargetTextures,
   makeRailsTexture,
   makeUphillTexture,
   makeCraneTextures,
@@ -128,6 +130,23 @@ export class BlockView {
       const art = makeRampTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
       this.glow = this.addGlow(art.w / 2 - art.ox * art.w, art.h / 2 - art.oy * art.h, art.w, art.h, b.color ?? 0x2ee6ff);
+    } else if (b.type === 'jumpRamp') {
+      const art = makeJumpRampTexture(s, b);
+      this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
+      this.glow = this.addGlow(
+        art.w / 2 - art.ox * art.w,
+        art.h / 2 - art.oy * art.h,
+        art.w * 0.9,
+        art.h * 0.95,
+        0xbfe4ff
+      );
+    } else if (b.type === 'jumpTarget') {
+      const art = makeJumpTargetTextures(s, b);
+      this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h);
+      this.parts.baseW = art.w;
+      this.parts.baseH = art.h;
+      this.parts.flashGlow = this.addGlow(0, art.targetY, art.targetR * 4.4, art.targetR * 4.4, 0xffd2c0);
+      this.glow = this.addGlow(0, 0, art.w * 1.12, art.h * 1.6, 0xff4638);
     } else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') {
       const art = makeRailsTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
@@ -216,6 +235,10 @@ export class BlockView {
           : 0.05;
       } else if (kind === 'rails' || kind === 'loopL' || kind === 'loopR') {
         ambient = 0.06;
+      } else if (kind === 'jumpRamp') {
+        ambient = 0.04;
+      } else if (kind === 'jumpTarget') {
+        ambient = 0.05 + 0.025 * Math.sin(t / 430 + b.x * 0.01);
       } else if (kind === 'uphillL' || kind === 'uphillR') {
         ambient = 0.07 + 0.04 * Math.sin(t / 480 + b.x * 0.01);
       } else if (kind === 'crane') {
@@ -224,9 +247,14 @@ export class BlockView {
       this.glow.setAlpha(Math.min(1, ambient + 0.9 * (flash || 0)));
     }
 
+    if (this.parts.flashGlow) this.parts.flashGlow.setAlpha(Math.min(1, (flash || 0) * 1.15));
+
     if (kind === 'bumper') {
       const size = this.parts.size * (1 + 0.13 * flash);
       this.parts.img.setDisplaySize(size, size);
+    } else if (kind === 'jumpTarget') {
+      const k = 1 + 0.08 * (flash || 0);
+      this.parts.img.setDisplaySize(this.parts.baseW * k, this.parts.baseH * k);
     } else if (
       kind === 'targets' ||
       kind === 'target' ||

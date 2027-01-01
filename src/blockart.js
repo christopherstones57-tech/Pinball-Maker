@@ -13,7 +13,9 @@ import {
   UPHILL_WIDTH,
   UPHILL_OPENING,
   TARGET_HALF_H,
-  TARGET_HALF_W
+  TARGET_HALF_W,
+  jumpRampSize,
+  jumpTargetParts
 } from './blocks.js';
 
 const SS = 4; // supersampling: texture pixels per world unit
@@ -1168,6 +1170,435 @@ export function makeCraneTextures(scene, b) {
   return { baseKey, armKey, armW: aw, armH: ah, armOx: pad / aw, armOy: 0.5 };
 }
 
+// --- stainless jump ramp ---------------------------------------------------
+// A brushed steel half-pipe ramp in local coordinates: the mouth at x=0, the
+// riding lane toward +x and the flared launch lip at x=len.
+
+export function makeJumpRampTexture(scene, b) {
+  const { len, w } = jumpRampSize(b);
+  const key = `blk-jumpr-${len}-${w}`;
+  const half = w / 2;
+  const minX = -20;
+  const maxX = len + 22;
+  const minY = -half - 18;
+  const maxY = half + 18;
+  const ow = maxX - minX;
+  const oh = maxY - minY;
+
+  bake(scene, key, ow, oh, (ctx) => {
+    ctx.translate(-minX, -minY);
+
+    const entryHalf = half * 0.92;
+    const waistHalf = half * 0.72;
+    const exitHalf = half * 0.86;
+    const bodyPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, -entryHalf);
+      ctx.bezierCurveTo(len * 0.28, -waistHalf, len * 0.72, -waistHalf, len, -exitHalf);
+      ctx.quadraticCurveTo(len + 10, -exitHalf - half * 0.04, len + 17, -exitHalf - half * 0.12);
+      ctx.quadraticCurveTo(len + 20, -exitHalf + half * 0.03, len + 9, -exitHalf * 0.72);
+      ctx.lineTo(len + 9, exitHalf * 0.72);
+      ctx.quadraticCurveTo(len + 20, exitHalf - half * 0.03, len + 17, exitHalf + half * 0.12);
+      ctx.quadraticCurveTo(len + 10, exitHalf + half * 0.04, len, exitHalf);
+      ctx.bezierCurveTo(len * 0.72, waistHalf, len * 0.28, waistHalf, 0, entryHalf);
+      ctx.quadraticCurveTo(-8, entryHalf, -8, entryHalf * 0.55);
+      ctx.lineTo(-8, -entryHalf * 0.55);
+      ctx.quadraticCurveTo(-8, -entryHalf, 0, -entryHalf);
+      ctx.closePath();
+    };
+
+    // soft dark edge behind the steel plate
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = '#3f464d';
+    bodyPath();
+    ctx.fill();
+    ctx.restore();
+
+    // brushed steel: bright centre, darker rolled edges
+    const steel = ctx.createLinearGradient(0, -half, 0, half);
+    steel.addColorStop(0, '#4d545c');
+    steel.addColorStop(0.1, '#8f989f');
+    steel.addColorStop(0.3, '#e9eef3');
+    steel.addColorStop(0.47, '#cfd7de');
+    steel.addColorStop(0.62, '#f9fbfd');
+    steel.addColorStop(0.82, '#9aa3ac');
+    steel.addColorStop(1, '#4a5158');
+    ctx.fillStyle = steel;
+    bodyPath();
+    ctx.fill();
+
+    // longitudinal sheen along the ramp
+    ctx.save();
+    bodyPath();
+    ctx.clip();
+    const sheen = ctx.createLinearGradient(0, 0, len + 16, 0);
+    sheen.addColorStop(0, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.42, 'rgba(255,255,255,0.18)');
+    sheen.addColorStop(0.68, 'rgba(255,255,255,0.42)');
+    sheen.addColorStop(0.84, 'rgba(255,255,255,0.14)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(-8, -half - 2, len + 32, w + 4);
+    ctx.strokeStyle = 'rgba(40,46,52,0.18)';
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 16; i++) {
+      const y = -half + ((i + 0.5) / 16) * w;
+      ctx.beginPath();
+      ctx.moveTo(-6, y);
+      ctx.lineTo(len + 18, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // raised steel side rails
+    for (const sgn of [-1, 1]) {
+      const rail = () => {
+        ctx.beginPath();
+        ctx.moveTo(4, sgn * entryHalf * 0.84);
+        ctx.bezierCurveTo(len * 0.28, sgn * waistHalf * 0.88, len * 0.72, sgn * waistHalf * 0.88, len - 4, sgn * exitHalf * 0.86);
+      };
+      ctx.strokeStyle = 'rgba(28,32,37,0.85)';
+      ctx.lineWidth = Math.max(5, half * 0.12);
+      ctx.lineCap = 'round';
+      rail();
+      ctx.stroke();
+      ctx.strokeStyle = sgn < 0 ? '#d5dce2' : '#9aa3ab';
+      ctx.lineWidth = Math.max(3, half * 0.07);
+      rail();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = Math.max(1, half * 0.024);
+      rail();
+      ctx.stroke();
+      // rail end caps
+      for (const [rx, ry] of [
+        [4, sgn * entryHalf * 0.84],
+        [len - 4, sgn * exitHalf * 0.86]
+      ]) {
+        const rg = ctx.createRadialGradient(rx - 1, ry - 1, 0.5, rx, ry, half * 0.1);
+        rg.addColorStop(0, '#ffffff');
+        rg.addColorStop(0.55, '#aeb7bf');
+        rg.addColorStop(1, '#4f565e');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(rx, ry, half * 0.08, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // outer bevel line
+    ctx.strokeStyle = 'rgba(22,26,30,0.62)';
+    ctx.lineWidth = 1.8;
+    bodyPath();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -entryHalf * 0.96);
+    ctx.bezierCurveTo(len * 0.28, -waistHalf * 0.96, len * 0.72, -waistHalf * 0.96, len - 2, -exitHalf * 0.96);
+    ctx.stroke();
+
+    // entry flange and two corner screws
+    const plate = ctx.createLinearGradient(0, half * 0.4, 0, half);
+    plate.addColorStop(0, '#a7afb7');
+    plate.addColorStop(0.5, '#78818a');
+    plate.addColorStop(1, '#9aa3ab');
+    ctx.fillStyle = plate;
+    roundRectPath(ctx, -7, -half * 0.86, len * 0.14 + 11, w * 0.86, 4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(30,34,39,0.6)';
+    ctx.lineWidth = 1.2;
+    roundRectPath(ctx, -7, -half * 0.86, len * 0.14 + 11, w * 0.86, 4);
+    ctx.stroke();
+    for (const sgn of [-1, 1]) {
+      const sx = 2;
+      const sy = sgn * half * 0.7;
+      const sr = Math.max(2.4, half * 0.12);
+      const sg = ctx.createRadialGradient(sx - sr * 0.3, sy - sr * 0.35, 0.5, sx, sy, sr);
+      sg.addColorStop(0, '#ffffff');
+      sg.addColorStop(0.45, '#c4ccd3');
+      sg.addColorStop(1, '#5b636b');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(25,28,32,0.8)';
+      ctx.lineWidth = sr * 0.2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = sr * 0.34;
+      ctx.beginPath();
+      ctx.moveTo(sx - sr * 0.52, sy);
+      ctx.lineTo(sx + sr * 0.52, sy);
+      ctx.moveTo(sx, sy - sr * 0.52);
+      ctx.lineTo(sx, sy + sr * 0.52);
+      ctx.stroke();
+    }
+
+    // bright launch lip at the top end
+    const lip = ctx.createLinearGradient(len - 8, 0, len + 16, 0);
+    lip.addColorStop(0, 'rgba(255,255,255,0.08)');
+    lip.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+    lip.addColorStop(1, 'rgba(255,255,255,0.1)');
+    ctx.save();
+    bodyPath();
+    ctx.clip();
+    ctx.fillStyle = lip;
+    ctx.fillRect(len - 8, -half * 1.06, 30, w * 1.12);
+    ctx.restore();
+  });
+
+  return { key, w: ow, h: oh, ox: -minX / ow, oy: -minY / oh };
+}
+
+// --- jump ramp bullseye target ---------------------------------------------
+// Chrome posts and cross bar carrying a hung red-and-cream bullseye. The baked
+// texture matches the solid post capsules and target circle used by physics.
+
+function chromeGradX(ctx, x, r) {
+  const g = ctx.createLinearGradient(x - r, 0, x + r, 0);
+  g.addColorStop(0, '#454c53');
+  g.addColorStop(0.2, '#aeb7bf');
+  g.addColorStop(0.42, '#fbfdff');
+  g.addColorStop(0.62, '#b7c0c8');
+  g.addColorStop(0.84, '#646c74');
+  g.addColorStop(1, '#353b42');
+  return g;
+}
+
+function chromeGradY(ctx, y, r) {
+  const g = ctx.createLinearGradient(0, y - r, 0, y + r);
+  g.addColorStop(0, '#f4f7fa');
+  g.addColorStop(0.24, '#c4ccd4');
+  g.addColorStop(0.52, '#8a939c');
+  g.addColorStop(0.78, '#d7dee5');
+  g.addColorStop(1, '#4d545c');
+  return g;
+}
+
+export function makeJumpTargetTextures(scene, b) {
+  const p = jumpTargetParts(b);
+  const { w, h } = p;
+  const key = `blk-jumpt-${Math.round(w)}`;
+
+  bake(scene, key, w, h, (ctx) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    const postR = p.postR;
+    const postTop = cy + p.postTopY;
+    const postBottom = cy + p.postBottomY;
+    const barY = postTop;
+    const targetCx = cx;
+    const targetCy = cy + p.targetY;
+    const targetR = p.targetR;
+
+    // chrome post shafts
+    for (const sgn of [-1, 1]) {
+      const px = cx + sgn * p.postX;
+      ctx.strokeStyle = chromeGradX(ctx, px, postR);
+      ctx.lineWidth = postR * 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(px, postTop);
+      ctx.lineTo(px, postBottom - postR * 0.5);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(20,24,28,0.35)';
+      ctx.lineWidth = postR * 0.26;
+      ctx.beginPath();
+      ctx.moveTo(px + postR * 0.7, postTop + postR);
+      ctx.lineTo(px + postR * 0.7, postBottom - postR * 0.5);
+      ctx.stroke();
+    }
+
+    // top cross bar
+    const barH = postR * 1.35;
+    ctx.fillStyle = chromeGradY(ctx, barY, barH / 2);
+    roundRectPath(ctx, cx - p.postX - postR * 1.1, barY - barH / 2, (p.postX + postR * 1.1) * 2, barH, barH * 0.3);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(24,28,33,0.62)';
+    ctx.lineWidth = Math.max(0.9, postR * 0.18);
+    roundRectPath(ctx, cx - p.postX - postR * 1.1, barY - barH / 2, (p.postX + postR * 1.1) * 2, barH, barH * 0.3);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = Math.max(0.7, postR * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(cx - p.postX + postR, barY - barH * 0.22);
+    ctx.lineTo(cx + p.postX - postR, barY - barH * 0.22);
+    ctx.stroke();
+
+    // post mounting feet
+    for (const sgn of [-1, 1]) {
+      const px = cx + sgn * p.postX;
+      const footW = postR * 3.4;
+      const footH = postR * 1.5;
+      const fy = postBottom - footH * 0.15;
+      const fg = ctx.createLinearGradient(0, fy - footH / 2, 0, fy + footH / 2);
+      fg.addColorStop(0, '#e5e9ed');
+      fg.addColorStop(0.45, '#a4adb5');
+      fg.addColorStop(1, '#5c646c');
+      ctx.fillStyle = fg;
+      roundRectPath(ctx, px - footW / 2, fy - footH / 2, footW, footH, footH * 0.32);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(26,30,35,0.68)';
+      ctx.lineWidth = Math.max(0.8, postR * 0.16);
+      roundRectPath(ctx, px - footW / 2, fy - footH / 2, footW, footH, footH * 0.32);
+      ctx.stroke();
+      // foot screw
+      const sr = postR * 0.38;
+      ctx.fillStyle = '#cfd6dd';
+      ctx.beginPath();
+      ctx.arc(px, fy + footH * 0.02, sr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(25,28,32,0.75)';
+      ctx.lineWidth = sr * 0.22;
+      ctx.beginPath();
+      ctx.arc(px, fy + footH * 0.02, sr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(px - sr * 0.45, fy + footH * 0.02);
+      ctx.lineTo(px + sr * 0.45, fy + footH * 0.02);
+      ctx.moveTo(px, fy + footH * 0.02 - sr * 0.45);
+      ctx.lineTo(px, fy + footH * 0.02 + sr * 0.45);
+      ctx.stroke();
+    }
+
+    // centre spring bracket
+    const bracketTop = barY + barH * 0.3;
+    const bracketH = postR * 2.1;
+    const bracketW = targetR * 1.55;
+    ctx.fillStyle = chromeGradY(ctx, bracketTop + bracketH / 2, bracketH / 2);
+    roundRectPath(ctx, cx - bracketW / 2, bracketTop, bracketW, bracketH, postR * 0.45);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(26,30,35,0.65)';
+    ctx.lineWidth = Math.max(0.9, postR * 0.16);
+    roundRectPath(ctx, cx - bracketW / 2, bracketTop, bracketW, bracketH, postR * 0.45);
+    ctx.stroke();
+    // bracket side ears and screws
+    for (const sgn of [-1, 1]) {
+      const ex = cx + sgn * bracketW * 0.38;
+      const sr = postR * 0.33;
+      ctx.fillStyle = '#d5dce2';
+      ctx.beginPath();
+      ctx.arc(ex, bracketTop + bracketH * 0.34, sr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(25,28,32,0.75)';
+      ctx.lineWidth = sr * 0.22;
+      ctx.beginPath();
+      ctx.arc(ex, bracketTop + bracketH * 0.34, sr, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // spring coil
+    const coilW = targetR * 0.78;
+    const coilH = postR * 1.15;
+    const coilY = bracketTop + bracketH * 0.62;
+    ctx.fillStyle = '#3a4047';
+    roundRectPath(ctx, cx - coilW / 2, coilY - coilH / 2, coilW, coilH, coilH * 0.3);
+    ctx.fill();
+    for (let i = 0; i < 10; i++) {
+      const x = cx - coilW / 2 + ((i + 0.5) / 10) * coilW;
+      ctx.strokeStyle = i % 2 ? 'rgba(230,235,240,0.85)' : 'rgba(140,148,156,0.75)';
+      ctx.lineWidth = coilW * 0.055;
+      ctx.beginPath();
+      ctx.moveTo(x, coilY - coilH * 0.42);
+      ctx.lineTo(x, coilY + coilH * 0.42);
+      ctx.stroke();
+    }
+
+    // cream hanger plate behind the bullseye
+    const plateTop = coilY + coilH * 0.2;
+    const plateH = Math.max(0, targetCy - plateTop + targetR * 0.25);
+    const pg = ctx.createLinearGradient(0, plateTop, 0, plateTop + plateH);
+    pg.addColorStop(0, '#f6eedb');
+    pg.addColorStop(0.55, '#e5dcc6');
+    pg.addColorStop(1, '#c7bda6');
+    ctx.fillStyle = pg;
+    roundRectPath(ctx, targetCx - targetR * 0.78, plateTop, targetR * 1.56, plateH, targetR * 0.25);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(90,82,66,0.5)';
+    ctx.lineWidth = Math.max(0.7, postR * 0.12);
+    roundRectPath(ctx, targetCx - targetR * 0.78, plateTop, targetR * 1.56, plateH, targetR * 0.25);
+    ctx.stroke();
+
+    // bullseye disc: red outer rim with alternating cream and red rings
+    const drawDisc = (x, y, r, fill) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    // shadow under the disc
+    drawDisc(targetCx + targetR * 0.06, targetCy + targetR * 0.1, targetR * 1.04, 'rgba(0,0,0,0.35)');
+    drawDisc(targetCx, targetCy, targetR, '#c51f26');
+    drawDisc(targetCx, targetCy, targetR * 0.79, '#f4ebd7');
+    drawDisc(targetCx, targetCy, targetR * 0.58, '#cb2027');
+    drawDisc(targetCx, targetCy, targetR * 0.39, '#f4ebd7');
+    drawDisc(targetCx, targetCy, targetR * 0.19, '#c51f26');
+    // glossy highlight and dark rim
+    const gloss = ctx.createRadialGradient(
+      targetCx - targetR * 0.34,
+      targetCy - targetR * 0.4,
+      targetR * 0.05,
+      targetCx,
+      targetCy,
+      targetR
+    );
+    gloss.addColorStop(0, 'rgba(255,255,255,0.45)');
+    gloss.addColorStop(0.55, 'rgba(255,255,255,0.04)');
+    gloss.addColorStop(1, 'rgba(0,0,0,0.22)');
+    ctx.fillStyle = gloss;
+    ctx.beginPath();
+    ctx.arc(targetCx, targetCy, targetR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(70,12,16,0.65)';
+    ctx.lineWidth = Math.max(0.9, postR * 0.18);
+    ctx.beginPath();
+    ctx.arc(targetCx, targetCy, targetR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = Math.max(0.7, postR * 0.12);
+    ctx.beginPath();
+    ctx.arc(targetCx, targetCy, targetR * 0.93, Math.PI * 1.05, Math.PI * 1.55);
+    ctx.stroke();
+
+    // chrome ball caps on the post tops
+    for (const sgn of [-1, 1]) {
+      const px = cx + sgn * p.postX;
+      const bx = px;
+      const by = barY - postR * 0.1;
+      const br = postR * 1.35;
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.arc(bx + br * 0.1, by + br * 0.2, br, 0, Math.PI * 2);
+      ctx.fill();
+      const bg = ctx.createRadialGradient(bx - br * 0.34, by - br * 0.38, br * 0.05, bx, by, br);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.25, '#e7ecf0');
+      bg.addColorStop(0.58, '#aeb7bf');
+      bg.addColorStop(0.85, '#687079');
+      bg.addColorStop(1, '#353b42');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(25,29,34,0.6)';
+      ctx.lineWidth = Math.max(0.7, postR * 0.14);
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.ellipse(bx - br * 0.35, by - br * 0.42, br * 0.28, br * 0.16, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  return { key, w, h, targetY: p.targetY, targetR: p.targetR };
+}
+
 // Warm every texture a layout needs, so scene building never waits on art.
 export function makeBlockTextures(scene, blocks) {
   makeSpinnerTextures(scene);
@@ -1191,6 +1622,8 @@ export function makeBlockTextures(scene, blocks) {
       makeRolloverTexture(scene, b.color, true);
     } else if (b.type === 'guide') makeGuideTexture(scene, b);
     else if (b.type === 'ramp') makeRampTexture(scene, b);
+    else if (b.type === 'jumpRamp') makeJumpRampTexture(scene, b);
+    else if (b.type === 'jumpTarget') makeJumpTargetTextures(scene, b);
     else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') makeRailsTexture(scene, b);
     else if (b.type === 'uphillL' || b.type === 'uphillR') makeUphillTexture(scene, b);
     else if (b.type === 'crane') makeCraneTextures(scene, b);

@@ -14,6 +14,9 @@ import {
   customSize,
   isBumperBlock,
   uphillPath,
+  jumpRampPath,
+  jumpRampSize,
+  jumpTargetParts,
   UPHILL_WIDTH,
   UPHILL_OPENING,
   targetSpec,
@@ -70,6 +73,8 @@ export class PinballSim {
     this.onBlockHit = null;
     this.onLightHit = null;
     this.onRampLoop = null;
+    this.onJumpRamp = null;
+    this.onJumpTargetHit = null;
     this.onCraneRelease = null;
 
     // Solid segments: fixed walls plus slingshots, wall blocks and guides.
@@ -113,6 +118,41 @@ export class PinballSim {
       this.cranes.push({ i, b, state: 'idle', t: 0, angle: b.rot ?? Math.PI / 2, cooldown: 0 });
     });
     this.craneRide = null;
+
+    // Guided jump ramps: a straight rail the ball climbs and launches off.
+    this.jumpRamps = [];
+    this.blocks.forEach((b, i) => {
+      if (b.type !== 'jumpRamp') return;
+      const pts = localToWorld(b, jumpRampPath(b));
+      const cum = [0];
+      for (let k = 1; k < pts.length; k++) {
+        cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y));
+      }
+      this.jumpRamps.push({ i, b, pts, cum, total: cum[cum.length - 1], jump: true });
+    });
+
+    // Jump ramp bullseye targets: two solid post capsules and a solid disc.
+    this.jumpTargets = [];
+    this.blocks.forEach((b, i) => {
+      if (b.type !== 'jumpTarget') return;
+      const p = jumpTargetParts(b);
+      const pts = localToWorld(b, [
+        { x: -p.postX, y: p.postTopY },
+        { x: -p.postX, y: p.postBottomY },
+        { x: p.postX, y: p.postTopY },
+        { x: p.postX, y: p.postBottomY },
+        { x: 0, y: p.targetY }
+      ]);
+      this.jumpTargets.push({
+        i,
+        b,
+        posts: [
+          { x1: pts[0].x, y1: pts[0].y, x2: pts[1].x, y2: pts[1].y, r: p.postR },
+          { x1: pts[2].x, y1: pts[2].y, x2: pts[3].x, y2: pts[3].y, r: p.postR }
+        ],
+        target: { x: pts[4].x, y: pts[4].y, r: p.targetR }
+      });
+    });
 
     // Per-block runtime state.
     this.rt = this.blocks.map((b) => {
@@ -437,9 +477,11 @@ export class PinballSim {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
+      if (this.checkJumpRampCapture(b)) continue;
       if (this.checkUphillCapture(b)) continue;
       if (this.checkCraneGrab(b)) continue;
       this.collideWalls(b);
+      this.collideJumpTargets(b);
       this.collideTargets(b);
       this.collideBumpers(b);
       this.collideFlippers(b, dt);
@@ -514,6 +556,39 @@ export class PinballSim {
         f.angVel = 0;
       }
     }
+  }
+
+  // Catch the ball as it rolls into a jump ramp's mouth, then ride it up and
+  // launch it off the top lip with extra speed.
+  checkJumpRampCapture(b) {
+    if (b.ride) return false;
+    for (const tr of this.jumpRamps) {
+      const blk = tr.b;
+      const c = Math.cos(blk.rot || 0);
+      const s = Math.sin(blk.rot || 0);
+      const dx = b.x - blk.x;
+      const dy = b.y - blk.y;
+      const lx = dx * c + dy * s;
+      const ly = -dx * s + dy * c;
+      const { w } = jumpRampSize(blk);
+      const half = w / 2 + 6;
+      if (lx < -18 || lx > 26 || Math.abs(ly) > half) continue;
+      const vAlong = b.vx * c + b.vy * s;
+      if (vAlong < 10) continue;
+      const raw = Math.max(420, Math.min(840, 380 + vAlong * 0.55));
+      const speed = Math.max(300, raw * this.angleSpeed);
+      b.ride = {
+        tr,
+        s: Math.max(0, Math.min(lx, tr.total)),
+        side: Math.max(-w * 0.32, Math.min(w * 0.32, ly)),
+        speed,
+        loopsDone: 0
+      };
+      b.inLane = false;
+      this.setRidePos(b, b.ride);
+      return true;
+    }
+    return false;
   }
 
   // Catch the ball as it rolls into an uphill ramp's wide mouth, heading up.
@@ -662,6 +737,27 @@ export class PinballSim {
 
   updateRide(b, ride, dt) {
     const tr = ride.tr;
+    if (tr.jump) {
+      ride.speed = Math.min(1050 * this.angleSpeed, ride.speed + 950 * dt);
+      ride.side = (ride.side || 0) * Math.exp(-dt * 8);
+      ride.s += ride.speed * dt;
+      if (ride.s >= tr.total) {
+        ride.s = tr.total;
+        ride.side = 0;
+        this.setRidePos(b, ride);
+        const ang = tr.b.rot || 0;
+        const launch = Math.max(ride.speed * 1.12, 900 * this.angleSpeed);
+        b.vx = Math.cos(ang) * launch;
+        b.vy = Math.sin(ang) * launch;
+        b.ride = null;
+        const rt = this.rt[tr.i];
+        if (rt) rt.flash = 1;
+        if (this.onJumpRamp) this.onJumpRamp(tr.i);
+        return;
+      }
+      this.setRidePos(b, ride);
+      return;
+    }
     if (ride.s < tr.rampLen) {
       // climbing the ramp costs a little speed
       ride.speed = Math.max(300 * Math.max(0.75, this.angleSpeed), ride.speed - 150 * this.angleScale * dt);
@@ -815,6 +911,47 @@ export class PinballSim {
     });
   }
 
+  collideJumpTargets(b) {
+    for (const jt of this.jumpTargets) {
+      const rt = this.rt[jt.i];
+      // solid chrome posts
+      for (const p of jt.posts) {
+        const cp = closestPointOnSegment(b.x, b.y, p.x1, p.y1, p.x2, p.y2);
+        this.collideSolidCircle(b, cp.x, cp.y, p.r, 0.5);
+      }
+      // solid bullseye target: bounce off it and flash for a big score
+      const hit = this.collideSolidCircle(b, jt.target.x, jt.target.y, jt.target.r, 0.68);
+      if (!rt || hit < 30) continue;
+      if (rt.flash <= 0.05) {
+        rt.flash = 1;
+        if (this.onJumpTargetHit) this.onJumpTargetHit(jt.i);
+      } else {
+        rt.flash = Math.max(rt.flash, 0.4);
+      }
+    }
+  }
+
+  // Push the ball out of a solid circle and bounce it, returning the impact speed.
+  collideSolidCircle(b, cx, cy, r, e) {
+    const dx = b.x - cx;
+    const dy = b.y - cy;
+    const minD = BALL_R + r;
+    const d = Math.hypot(dx, dy);
+    if (d >= minD || d < 1e-6) return 0;
+    const nx = dx / d;
+    const ny = dy / d;
+    b.x = cx + nx * minD;
+    b.y = cy + ny * minD;
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn < 0) {
+      const j = -(1 + e * this.bounceMul) * vn;
+      b.vx += nx * j;
+      b.vy += ny * j;
+      return -vn;
+    }
+    return 0;
+  }
+
   // Drop targets are solid while they stand up; a solid-enough hit knocks the
   // target down and it stays down until its reset delay elapses.
   collideTargets(b) {
@@ -850,13 +987,21 @@ export class PinballSim {
         b.vx += nx * j;
         b.vy += ny * j;
 
-        if (vn < -45) {
+        // A drop target only falls when struck on its front face; the back is
+        // solid too, so balls bounce and roll off it without dropping it.
+        let fromFront = true;
+        if (blk.type === 'targetDrop') {
+          const c = Math.cos(blk.rot || 0);
+          const s = Math.sin(blk.rot || 0);
+          fromFront = nx * s - ny * c > 0.05;
+        }
+        if (vn < -45 && fromFront) {
           t.up = false;
           t.downUntil = this.time + (blk.resetDelay ?? (isCustom ? 2 : 2));
           t.flash = 1;
           rt.flash = 1;
           if (this.onTargetHit) this.onTargetHit(i);
-        } else {
+        } else if (fromFront) {
           t.flash = Math.max(t.flash, 0.35);
         }
       }
