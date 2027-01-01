@@ -1022,13 +1022,15 @@ export class PinballSim {
         b.vx += nx * j;
         b.vy += ny * j;
 
-        // A drop target only falls when struck on its front face; the back is
-        // solid too, so balls bounce and roll off it without dropping it.
+        // A drop target only falls when struck squarely on its front face (the
+        // local +y side, turned toward the player); hits from the back and
+        // glancing hits on the ends bounce off without dropping it.
         let fromFront = true;
         if (blk.type === 'targetDrop') {
           const c = Math.cos(blk.rot || 0);
           const s = Math.sin(blk.rot || 0);
-          fromFront = nx * s - ny * c > 0.05;
+          const frontDot = -nx * s + ny * c;
+          fromFront = frontDot > 0.6;
         }
         if (vn < -45 && fromFront) {
           t.up = false;

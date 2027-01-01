@@ -1,7 +1,7 @@
 {
   "name": "pinball-maker-desktop",
   "private": true,
-  "version": "0.7.6",
+  "version": "0.7.7",
   "description": "Windows desktop wrapper for Pinball Maker",
   "scripts": {
     "tauri": "tauri",

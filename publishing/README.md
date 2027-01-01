@@ -10,6 +10,10 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.7
+
+Pinball Maker 0.7.7 fixes the PNG drop target's front-face detection: the target now only drops when the ball strikes its front face squarely, and hits from behind or from the sides bounce off without knocking it down.
+
 ## What's new in 0.7.6
 
 Pinball Maker 0.7.6 adds the GIF outliner tool: with an imported GIF or picture selected in the Table Maker, tap the scanner button to trace its edges into a visible outline that becomes solid collision walls for the ball, following the picture as it is moved, resized or rotated.
