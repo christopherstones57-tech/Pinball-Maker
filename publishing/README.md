@@ -12,7 +12,7 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 
 ## What's new in 0.7.7
 
-Pinball Maker 0.7.7 fixes the PNG drop target's front-face detection: the target now only drops when the ball strikes its front face squarely, and hits from behind or from the sides bounce off without knocking it down.
+Pinball Maker 0.7.7 fixes the PNG drop target: it now only drops when the ball strikes its front face squarely, its sides are fully solid so the ball bounces off them without knocking it down, and hits from behind bounce off without dropping it.
 
 ## What's new in 0.7.6
 

@@ -17,6 +17,7 @@ import {
   jumpRampPath,
   jumpRampSize,
   jumpTargetParts,
+  dropTargetSize,
   UPHILL_WIDTH,
   UPHILL_OPENING,
   targetSpec,
@@ -987,11 +988,13 @@ export class PinballSim {
     return 0;
   }
 
-  // Drop targets are solid while they stand up; a solid-enough hit knocks the
-  // target down and it stays down until its reset delay elapses.
+  // Drop targets are solid while they stand up; a solid-enough hit knocking the
+  // target down only counts on its front face, and it stays down until its
+  // reset delay elapses.
   collideTargets(b) {
     this.blocks.forEach((blk, i) => {
       const isCustom = blk.type === 'custom' && blk.shape === 'target';
+      const isDrop = blk.type === 'targetDrop';
       const isTarget =
         blk.type === 'targets' ||
         blk.type === 'targetSingle' ||
@@ -1002,19 +1005,67 @@ export class PinballSim {
       if (!isTarget) return;
       const rt = this.rt[i];
       const e = (isCustom ? blk.bounce ?? 0.35 : 0.35) * this.bounceMul;
+      const c = Math.cos(blk.rot || 0);
+      const s = Math.sin(blk.rot || 0);
       for (const t of rt.targets) {
         if (!t.up) continue;
-        const cp = closestPointOnSegment(b.x, b.y, t.x1, t.y1, t.x2, t.y2);
-        const dx = b.x - cp.x;
-        const dy = b.y - cp.y;
-        const d = Math.hypot(dx, dy);
-        const minD = BALL_R + (t.halfH ?? TARGET_HALF_H);
-        if (d >= minD || d < 1e-6) continue;
 
-        const nx = dx / d;
-        const ny = dy / d;
-        b.x = cp.x + nx * minD;
-        b.y = cp.y + ny * minD;
+        let nx;
+        let ny;
+        let frontDot = 1;
+        if (isDrop) {
+          // The PNG drop target is a solid box: its sides and back block the
+          // ball, and only a square hit on the front (local +y) face drops it.
+          const { w, h } = dropTargetSize(blk);
+          const bx = b.x - blk.x;
+          const by = b.y - blk.y;
+          const lx = bx * c + by * s;
+          const ly = -bx * s + by * c;
+          const hw = w / 2;
+          const hh = h / 2;
+          const qx = Math.max(-hw, Math.min(hw, lx));
+          const qy = Math.max(-hh, Math.min(hh, ly));
+          let nlx = lx - qx;
+          let nly = ly - qy;
+          const d = Math.hypot(nlx, nly);
+          let push;
+          if (d > 1e-6) {
+            if (d >= BALL_R) continue;
+            nlx /= d;
+            nly /= d;
+            push = BALL_R - d;
+          } else {
+            // Ball centre is inside the block: push out through the nearest face.
+            const dl = lx + hw;
+            const dr = hw - lx;
+            const dt = ly + hh;
+            const db = hh - ly;
+            const m = Math.min(dl, dr, dt, db);
+            nlx = 0;
+            nly = 0;
+            if (m === dl) nlx = -1;
+            else if (m === dr) nlx = 1;
+            else if (m === dt) nly = -1;
+            else nly = 1;
+            push = m + BALL_R;
+          }
+          nx = nlx * c - nly * s;
+          ny = nlx * s + nly * c;
+          frontDot = nly;
+          b.x += nx * push;
+          b.y += ny * push;
+        } else {
+          const cp = closestPointOnSegment(b.x, b.y, t.x1, t.y1, t.x2, t.y2);
+          const dx = b.x - cp.x;
+          const dy = b.y - cp.y;
+          const d = Math.hypot(dx, dy);
+          const minD = BALL_R + (t.halfH ?? TARGET_HALF_H);
+          if (d >= minD || d < 1e-6) continue;
+          nx = dx / d;
+          ny = dy / d;
+          b.x = cp.x + nx * minD;
+          b.y = cp.y + ny * minD;
+        }
 
         const vn = b.vx * nx + b.vy * ny;
         if (vn >= 0) continue;
@@ -1022,16 +1073,7 @@ export class PinballSim {
         b.vx += nx * j;
         b.vy += ny * j;
 
-        // A drop target only falls when struck squarely on its front face (the
-        // local +y side, turned toward the player); hits from the back and
-        // glancing hits on the ends bounce off without dropping it.
-        let fromFront = true;
-        if (blk.type === 'targetDrop') {
-          const c = Math.cos(blk.rot || 0);
-          const s = Math.sin(blk.rot || 0);
-          const frontDot = -nx * s + ny * c;
-          fromFront = frontDot > 0.6;
-        }
+        const fromFront = !isDrop || frontDot > 0.6;
         if (vn < -45 && fromFront) {
           t.up = false;
           t.downUntil = this.time + (blk.resetDelay ?? (isCustom ? 2 : 2));
