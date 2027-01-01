@@ -18,6 +18,9 @@ import {
   jumpRampSize,
   jumpTargetParts,
   dropTargetSize,
+  isLightBlock,
+  isImageLight,
+  imageLightSize,
   UPHILL_WIDTH,
   UPHILL_OPENING,
   targetSpec,
@@ -1094,7 +1097,7 @@ export class PinballSim {
       const rt = this.rt[i];
       const dx = b.x - blk.x;
       const dy = b.y - blk.y;
-      const shape = blk.type === 'custom' ? blk.shape : blk.type;
+      const shape = blk.type === 'custom' ? blk.shape : isLightBlock(blk) ? 'light' : blk.type;
 
       if (shape === 'spinner') {
         const radius = blk.type === 'custom' ? customSize(blk) : SPINNER_RADIUS;
@@ -1126,8 +1129,21 @@ export class PinballSim {
         }
         rt.inside = inside;
       } else if (shape === 'light') {
-        const r = (blk.type === 'custom' ? customSize(blk) : blk.size ?? 10) + BALL_R;
-        if (dx * dx + dy * dy < r * r) {
+        let hit;
+        if (isImageLight(blk)) {
+          const { w, h } = imageLightSize(blk);
+          const c = Math.cos(blk.rot || 0);
+          const s = Math.sin(blk.rot || 0);
+          const lx = dx * c + dy * s;
+          const ly = -dx * s + dy * c;
+          const qx = Math.max(-w / 2, Math.min(w / 2, lx));
+          const qy = Math.max(-h / 2, Math.min(h / 2, ly));
+          hit = Math.hypot(lx - qx, ly - qy) <= BALL_R;
+        } else {
+          const r = (blk.type === 'custom' ? customSize(blk) : blk.size ?? 10) + BALL_R;
+          hit = dx * dx + dy * dy < r * r;
+        }
+        if (hit) {
           if (blk.type !== 'custom' && rt.flash < 0.15 && this.onLightHit) this.onLightHit(i);
           rt.flash = Math.max(rt.flash, 0.8);
           if (blk.type === 'custom') {

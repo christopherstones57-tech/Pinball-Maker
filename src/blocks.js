@@ -24,6 +24,229 @@ export function isBumperBlock(b) {
   return !!b && BUMPER_KINDS.includes(b.type);
 }
 
+// Built-in pixel insert lights: each is a playfield light-up graphic with its
+// own artwork. The ball rolls over them to flash them, and their visible edges
+// can optionally be made solid (like the picture outliner) per light.
+const IMAGE_LIGHT_DEFS = [
+  {
+    kind: 'lightArrow',
+    label: 'ARROW LIGHT',
+    short: 'ARROW',
+    icon: 'arrow-up',
+    tint: 0x2ecc4c,
+    color: 0x2ecc4c,
+    size: 34,
+    min: 18,
+    max: 64,
+    step: 2,
+    aspect: 1,
+    rotatable: true
+  },
+  {
+    kind: 'lightShield',
+    label: 'SHIELD LIGHT',
+    short: 'SHIELD',
+    icon: 'shield',
+    tint: 0x9a3bbf,
+    color: 0x9a3bbf,
+    size: 32,
+    min: 18,
+    max: 64,
+    step: 2,
+    aspect: 1,
+    rotatable: true
+  },
+  {
+    kind: 'lightRing',
+    label: 'RING LIGHTS',
+    short: 'RING',
+    icon: 'circle-dot',
+    tint: 0xff5bb0,
+    color: 0xff5bb0,
+    size: 52,
+    min: 28,
+    max: 84,
+    step: 2,
+    aspect: 1,
+    rotatable: false
+  },
+  {
+    kind: 'lightChevrons',
+    label: 'CHEVRON LIGHTS',
+    short: 'CHEVRONS',
+    icon: 'chevrons-right',
+    tint: 0x2ecc5a,
+    color: 0x2ecc5a,
+    size: 60,
+    min: 32,
+    max: 96,
+    step: 2,
+    aspect: 0.42,
+    rotatable: true
+  },
+  {
+    kind: 'lightArc',
+    label: 'ARC LIGHTS',
+    short: 'ARC',
+    icon: 'orbit',
+    tint: 0x2ee6ff,
+    color: 0x2ee6ff,
+    size: 60,
+    min: 34,
+    max: 96,
+    step: 2,
+    aspect: 0.34,
+    rotatable: true
+  }
+];
+
+export const LIGHT_KINDS = ['light', ...IMAGE_LIGHT_DEFS.map((d) => d.kind)];
+
+export function isLightBlock(b) {
+  return !!b && LIGHT_KINDS.includes(b.type);
+}
+
+export function isImageLight(b) {
+  return !!b && IMAGE_LIGHT_DEFS.some((d) => d.kind === b.type);
+}
+
+export function imageLightSize(b) {
+  const def = b && IMAGE_LIGHT_DEFS.find((d) => d.kind === b.type);
+  if (!def) return null;
+  const s = Math.max(def.min, Math.min(def.max, b.size ?? def.size));
+  const w = Math.round(s);
+  const h = def.aspect === 1 ? w : Math.max(14, Math.round(w * def.aspect));
+  return { w, h };
+}
+
+// Glyphs describe the visible shape of an image light in local coordinates,
+// shared by the artwork and by the optional solid-edge outline.
+export function imageLightGlyphs(b) {
+  const size = imageLightSize(b);
+  if (!size) return [];
+  const { w, h } = size;
+  const out = [];
+  if (b.type === 'lightArrow') {
+    out.push({
+      kind: 'poly',
+      pts: [
+        { x: 0, y: -0.5 * h },
+        { x: 0.46 * w, y: -0.04 * h },
+        { x: 0.17 * w, y: -0.04 * h },
+        { x: 0.17 * w, y: 0.5 * h },
+        { x: -0.17 * w, y: 0.5 * h },
+        { x: -0.17 * w, y: -0.04 * h },
+        { x: -0.46 * w, y: -0.04 * h }
+      ]
+    });
+  } else if (b.type === 'lightShield') {
+    out.push({
+      kind: 'poly',
+      pts: [
+        { x: -0.44 * w, y: -0.44 * h },
+        { x: 0.44 * w, y: -0.44 * h },
+        { x: 0.48 * w, y: 0.08 * h },
+        { x: 0.32 * w, y: 0.34 * h },
+        { x: 0, y: 0.5 * h },
+        { x: -0.32 * w, y: 0.34 * h },
+        { x: -0.48 * w, y: 0.08 * h }
+      ]
+    });
+  } else if (b.type === 'lightRing') {
+    const n = 12;
+    const ringR = Math.min(w, h) * 0.36;
+    const dotR = Math.min(w, h) * 0.105;
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / n;
+      out.push({ kind: 'circle', cx: Math.cos(a) * ringR, cy: Math.sin(a) * ringR, r: dotR, index: i, count: n });
+    }
+  } else if (b.type === 'lightChevrons') {
+    const n = 4;
+    const cw = w / n;
+    for (let i = 0; i < n; i++) {
+      const cx = (i - (n - 1) / 2) * cw;
+      out.push({
+        kind: 'poly',
+        index: i,
+        count: n,
+        pts: [
+          { x: cx - 0.38 * cw, y: -0.46 * h },
+          { x: cx + 0.02 * cw, y: -0.46 * h },
+          { x: cx + 0.42 * cw, y: 0 },
+          { x: cx + 0.02 * cw, y: 0.46 * h },
+          { x: cx - 0.38 * cw, y: 0.46 * h },
+          { x: cx - 0.02 * cw, y: 0 }
+        ]
+      });
+    }
+  } else if (b.type === 'lightArc') {
+    const n = 9;
+    const dotR = Math.min(Math.min(w, h) * 0.17, w * 0.055);
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      const a = Math.PI + t * Math.PI;
+      out.push({
+        kind: 'circle',
+        cx: Math.cos(a) * w * 0.42,
+        cy: Math.sin(a) * h * 0.42 + h * 0.12,
+        r: dotR,
+        index: i,
+        count: n
+      });
+    }
+  }
+  return out;
+}
+
+// World-space collision segments for the visible silhouette of an image light.
+export function imageLightOutlineSegments(b) {
+  const glyphs = imageLightGlyphs(b);
+  if (!glyphs.length) return [];
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const segs = [];
+  const addPoly = (pts) => {
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const q = pts[(i + 1) % pts.length];
+      const ax = p.x * c - p.y * s;
+      const ay = p.x * s + p.y * c;
+      const bx = q.x * c - q.y * s;
+      const by = q.x * s + q.y * c;
+      segs.push({ x1: b.x + ax, y1: b.y + ay, x2: b.x + bx, y2: b.y + by, e: 0.55 });
+    }
+  };
+  for (const g of glyphs) {
+    if (g.kind === 'poly') {
+      addPoly(g.pts);
+    } else {
+      const pts = [];
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI * 2) / 8;
+        pts.push({ x: g.cx + Math.cos(a) * g.r, y: g.cy + Math.sin(a) * g.r });
+      }
+      addPoly(pts);
+    }
+  }
+  return segs;
+}
+
+function imageLightHit(b, x, y, pad = 0) {
+  const size = imageLightSize(b);
+  if (!size) return false;
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const lx = (x - b.x) * c + (y - b.y) * s;
+  const ly = -(x - b.x) * s + (y - b.y) * c;
+  return Math.abs(lx) <= size.w / 2 + pad && Math.abs(ly) <= size.h / 2 + pad;
+}
+
+function imageLightBounds(b) {
+  const size = imageLightSize(b);
+  if (!size) return { x: b.x, y: b.y, w: 0, h: 0 };
+  return orientedRect(b, -size.w / 2, -size.h / 2, size.w / 2, size.h / 2);
+}
+
 export const TARGET_SPACING = 26;
 export const TARGET_HALF_H = 5;
 export const TARGET_HALF_W = 10;
@@ -532,6 +755,32 @@ function classicBumper(def) {
   };
 }
 
+function imageLightBlock(def) {
+  const fields = [
+    num('size', 'SIZE', def.min, def.max, def.step),
+    num('solid', 'EDGES SOLID', 0, 1, 1, {
+      get: (b) => (b.solid ? 1 : 0),
+      set: (b, v) => {
+        b.solid = v >= 0.5;
+      },
+      format: (v) => (v >= 0.5 ? 'ON' : 'OFF')
+    }),
+    num('blink', 'BLINK', 0, 2, 0.25, { decimals: 2 })
+  ];
+  if (def.rotatable) fields.push(angleField());
+  return {
+    label: def.label,
+    short: def.short,
+    icon: def.icon,
+    tint: def.tint,
+    rotatable: !!def.rotatable,
+    defaults: () => ({ rot: 0, size: def.size, solid: false, blink: 0, color: def.color }),
+    fields,
+    hit: imageLightHit,
+    bounds: imageLightBounds
+  };
+}
+
 // Each type: palette icon, defaults, settings fields, rotation support and
 // geometry helpers. `hit` and `bounds` are used by the editor; the physics
 // builds its collision shapes from the same helpers below.
@@ -876,6 +1125,12 @@ export const BLOCK_TYPES = {
     }
   },
 
+  lightArrow: imageLightBlock(IMAGE_LIGHT_DEFS[0]),
+  lightShield: imageLightBlock(IMAGE_LIGHT_DEFS[1]),
+  lightRing: imageLightBlock(IMAGE_LIGHT_DEFS[2]),
+  lightChevrons: imageLightBlock(IMAGE_LIGHT_DEFS[3]),
+  lightArc: imageLightBlock(IMAGE_LIGHT_DEFS[4]),
+
   ramp: {
     label: 'RAMP',
     short: 'RAMP',
@@ -1216,6 +1471,8 @@ export function blockSegments(b) {
     for (let i = 0; i + 1 < pts.length; i++) {
       segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, e: 0.35 });
     }
+  } else if (isImageLight(b) && b.solid) {
+    for (const seg of imageLightOutlineSegments(b)) segs.push(seg);
   }
 
   return segs;

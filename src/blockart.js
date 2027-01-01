@@ -15,7 +15,11 @@ import {
   TARGET_HALF_H,
   TARGET_HALF_W,
   jumpRampSize,
-  jumpTargetParts
+  jumpTargetParts,
+  isLightBlock,
+  isImageLight,
+  imageLightSize,
+  imageLightGlyphs
 } from './blocks.js';
 
 const SS = 4; // supersampling: texture pixels per world unit
@@ -27,6 +31,14 @@ function lighten(color, k) {
   const g = (color >> 8) & 255;
   const b = color & 255;
   const mix = (c) => Math.round(c + (255 - c) * k);
+  return (mix(r) << 16) | (mix(g) << 8) | mix(b);
+}
+
+function shade(color, k) {
+  const r = (color >> 16) & 255;
+  const g = (color >> 8) & 255;
+  const b = color & 255;
+  const mix = (c) => Math.max(0, Math.min(255, Math.round(c * (1 - k))));
   return (mix(r) << 16) | (mix(g) << 8) | mix(b);
 }
 
@@ -490,7 +502,177 @@ export function makeWallTexture(scene, b) {
 
 // --- decorative light ------------------------------------------------------
 
+const RING_LIGHT_COLORS = [
+  '#ff6fb5',
+  '#ff4f6a',
+  '#b04a2a',
+  '#8f8a2e',
+  '#46b84a',
+  '#2a9a6a',
+  '#2fd3cb',
+  '#2b9fe0',
+  '#2e58d6',
+  '#3a2ba8',
+  '#7a2bb0',
+  '#c24fd0'
+];
+
+const ARC_LIGHT_COLORS = [
+  '#63f2ff',
+  '#35c9d6',
+  '#2493a5',
+  '#1b5f73',
+  '#143a4a',
+  '#1b5f73',
+  '#2493a5',
+  '#35c9d6',
+  '#63f2ff'
+];
+
+function polyPath(g, pts, cx, cy) {
+  g.beginPath();
+  g.moveTo(cx + pts[0].x, cy + pts[0].y);
+  for (let i = 1; i < pts.length; i++) g.lineTo(cx + pts[i].x, cy + pts[i].y);
+  g.closePath();
+}
+
+function drawImageGlyph(g, pts, cx, cy, color, w, h) {
+  const grad = g.createLinearGradient(cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5);
+  grad.addColorStop(0, hex(lighten(color, 0.5)));
+  grad.addColorStop(0.48, hex(lighten(color, 0.12)));
+  grad.addColorStop(1, hex(shade(color, 0.52)));
+  polyPath(g, pts, cx, cy);
+  g.save();
+  g.shadowColor = hex(color);
+  g.shadowBlur = 7;
+  g.fillStyle = grad;
+  g.fill();
+  g.restore();
+
+  // subtle pixel dither so the insert reads like a retro light-up graphic
+  g.save();
+  polyPath(g, pts, cx, cy);
+  g.clip();
+  g.fillStyle = 'rgba(255,255,255,0.12)';
+  const step = 3;
+  for (let yy = cy - h / 2; yy < cy + h / 2; yy += step) {
+    for (let xx = cx - w / 2; xx < cx + w / 2; xx += step) {
+      if ((Math.round(xx / step) + Math.round(yy / step)) % 2 === 0) g.fillRect(xx, yy, 1.4, 1.4);
+    }
+  }
+  g.restore();
+
+  polyPath(g, pts, cx, cy);
+  g.lineJoin = 'miter';
+  g.strokeStyle = 'rgba(4,9,8,0.95)';
+  g.lineWidth = 3.2;
+  g.stroke();
+
+  g.save();
+  polyPath(g, pts, cx, cy);
+  g.clip();
+  g.strokeStyle = 'rgba(255,255,255,0.35)';
+  g.lineWidth = 1.3;
+  polyPath(g, pts, cx, cy);
+  g.stroke();
+  g.restore();
+}
+
+function drawLightDot(g, x, y, r, colorHex) {
+  g.beginPath();
+  g.arc(x, y, r + 1.4, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(4,9,10,0.95)';
+  g.fill();
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fillStyle = colorHex;
+  g.fill();
+  g.beginPath();
+  g.arc(x - r * 0.28, y - r * 0.3, Math.max(0.7, r * 0.34), 0, Math.PI * 2);
+  g.fillStyle = 'rgba(255,255,255,0.55)';
+  g.fill();
+  g.beginPath();
+  g.arc(x, y, Math.max(0.6, r - 0.5), 0.35, 2.2);
+  g.strokeStyle = 'rgba(0,0,0,0.3)';
+  g.lineWidth = 1;
+  g.stroke();
+}
+
+function drawImageLightArt(g, b, cx, cy, col, w, h) {
+  const glyphs = imageLightGlyphs(b);
+  if (b.type === 'lightArrow' || b.type === 'lightShield') {
+    for (const gl of glyphs) {
+      if (gl.kind === 'poly') drawImageGlyph(g, gl.pts, cx, cy, col, w, h);
+    }
+    return;
+  }
+  if (b.type === 'lightChevrons') {
+    const fills = [lighten(col, 0.35), shade(col, 0.62), shade(col, 0.34), lighten(col, 0.2)];
+    for (const gl of glyphs) {
+      if (gl.kind !== 'poly') continue;
+      drawImageGlyph(g, gl.pts, cx, cy, fills[gl.index % fills.length], w, h);
+    }
+    return;
+  }
+  if (b.type === 'lightRing') {
+    for (const gl of glyphs) {
+      if (gl.kind !== 'circle') continue;
+      drawLightDot(g, cx + gl.cx, cy + gl.cy, gl.r, RING_LIGHT_COLORS[gl.index % RING_LIGHT_COLORS.length]);
+    }
+    return;
+  }
+  if (b.type === 'lightArc') {
+    for (const gl of glyphs) {
+      if (gl.kind !== 'circle') continue;
+      drawLightDot(g, cx + gl.cx, cy + gl.cy, gl.r, ARC_LIGHT_COLORS[gl.index % ARC_LIGHT_COLORS.length]);
+    }
+  }
+}
+
+function makeImageLightTexture(scene, b) {
+  const size = imageLightSize(b);
+  const pad = 12;
+  const w = size.w;
+  const h = size.h;
+  const tw = Math.max(20, w + pad * 2);
+  const th = Math.max(20, h + pad * 2);
+  const key = `blk-imgl-${b.type}-${w}x${h}`;
+  const col = typeof b.color === 'number' ? b.color : BLOCK_TYPES[b.type]?.tint ?? 0xffb31f;
+  const colHex = hex(col);
+
+  bake(scene, key, tw, th, (ctx, W, H) => {
+    const cx = W / 2;
+    const cy = H / 2;
+    const halo = ctx.createRadialGradient(cx, cy, 1, cx, cy, Math.max(W, H) * 0.55);
+    halo.addColorStop(0, colHex);
+    halo.addColorStop(0.55, colHex);
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    // Render the insert at low resolution, then scale it up crisp so it has
+    // the chunky pixel look of the attached light graphics.
+    const pix = 2.2;
+    const lw = Math.max(10, Math.round(W / pix));
+    const lh = Math.max(10, Math.round(H / pix));
+    const low = document.createElement('canvas');
+    low.width = lw;
+    low.height = lh;
+    const lc = low.getContext('2d');
+    lc.scale(lw / W, lh / H);
+    drawImageLightArt(lc, b, cx, cy, col, w, h);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(low, 0, 0, W, H);
+  });
+
+  return { key, w: tw, h: th };
+}
+
 export function makeLightTexture(scene, b) {
+  if (isImageLight(b)) return makeImageLightTexture(scene, b);
   const size = b.size ?? 10;
   const key = `blk-light-${b.color}-${size}`;
   const w = size * 2 + 30;
@@ -1628,6 +1810,6 @@ export function makeBlockTextures(scene, blocks) {
     else if (b.type === 'uphillL' || b.type === 'uphillR') makeUphillTexture(scene, b);
     else if (b.type === 'crane') makeCraneTextures(scene, b);
     else if (b.type === 'wall') makeWallTexture(scene, b);
-    else if (b.type === 'light') makeLightTexture(scene, b);
+    else if (isLightBlock(b)) makeLightTexture(scene, b);
   }
 }

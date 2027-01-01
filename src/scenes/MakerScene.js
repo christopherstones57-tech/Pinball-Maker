@@ -51,6 +51,8 @@ import {
   makeCustomDef,
   makeCustomBlock,
   isBumperBlock,
+  isImageLight,
+  imageLightOutlineSegments,
   blockFields,
   blockLabel,
   isBlockRotatable
@@ -295,6 +297,14 @@ export class MakerScene extends Phaser.Scene {
           d.x + bx * c - by * s,
           d.y + bx * s + by * c
         );
+      }
+    }
+    // Solid edges switched on for the image lights draw the same cyan outline.
+    for (const b of this.layout.blocks || []) {
+      if (!b || !isImageLight(b) || !b.solid) continue;
+      g.lineStyle(1.8, 0x2ee6ff, 0.9);
+      for (const seg of imageLightOutlineSegments(b)) {
+        g.lineBetween(seg.x1, seg.y1, seg.x2, seg.y2);
       }
     }
   }
@@ -2334,6 +2344,7 @@ export class MakerScene extends Phaser.Scene {
   }
 
   formatField(f, v) {
+    if (typeof f.format === 'function') return f.format(v);
     const dec = f.decimals ?? 0;
     const text = dec > 0 ? v.toFixed(dec) : String(Math.round(v));
     return text + (f.suffix || '');

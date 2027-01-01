@@ -10,6 +10,10 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.9
+
+Pinball Maker 0.7.9 adds five built-in pixel insert lights to the Table Maker: a green arrow, a purple shield, a ring of colour lights, green chevrons and a cyan arc. Each lights up as the ball rolls over it, can blink, and has an EDGES SOLID option in its settings so its visible edges can be made solid for the ball — or left off so the ball rolls straight over it.
+
 ## What's new in 0.7.8
 
 Pinball Maker 0.7.8 makes the GIF outliner easy to find: the picture panel's buttons, including the scanner button next to MAKE EDGES SOLID, now draw on top of the panel background in the Table Maker instead of being hidden behind it.

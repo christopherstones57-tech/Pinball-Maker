@@ -20,7 +20,7 @@ import {
   makeLightTexture,
   makeCustomTextures
 } from './blockart.js';
-import { targetOffsets, targetSpec, isBumperBlock, dropTargetSize } from './blocks.js';
+import { targetOffsets, targetSpec, isBumperBlock, isLightBlock, dropTargetSize } from './blocks.js';
 import { TARGET_UP_KEY, TARGET_DOWN_KEY } from './targetart.js';
 
 const ADD = Phaser.BlendModes.ADD;
@@ -161,10 +161,10 @@ export class BlockView {
       const art = makeWallTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h);
       this.glow = this.addGlow(0, 0, art.w * 1.05, art.h * 2.4, b.color ?? 0xff3fb4);
-    } else if (b.type === 'light') {
+    } else if (isLightBlock(b)) {
       const art = makeLightTexture(s, b);
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h);
-      this.glow = this.addGlow(0, 0, art.w * 1.2, art.h * 1.2, b.color);
+      this.glow = this.addGlow(0, 0, art.w * 1.2, art.h * 1.2, b.color ?? 0xffb31f);
     }
   }
 
@@ -203,7 +203,7 @@ export class BlockView {
   // the editor); time is the scene clock in ms, used for blinking lights.
   update(rt, time) {
     const b = this.block;
-    const kind = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : b.type;
+    const kind = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : isLightBlock(b) ? 'light' : b.type;
     const flash = rt ? rt.flash : 0;
     if (this.glow) {
       const t = time || 0;

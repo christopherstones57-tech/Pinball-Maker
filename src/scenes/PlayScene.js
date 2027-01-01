@@ -25,7 +25,16 @@ import {
   addLeaderboardScore
 } from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
-import { uphillLoopCenter, isBumperBlock, localToWorld, jumpRampSize, jumpTargetParts } from '../blocks.js';
+import {
+  uphillLoopCenter,
+  isBumperBlock,
+  isLightBlock,
+  isImageLight,
+  imageLightSize,
+  localToWorld,
+  jumpRampSize,
+  jumpTargetParts
+} from '../blocks.js';
 import { preloadTargetArt } from '../targetart.js';
 import {
   getMusicSettings,
@@ -2705,7 +2714,7 @@ export class PlayScene extends Phaser.Scene {
       const b = this.layout.blocks[i];
       if (b.y < top - 40 || b.y > bottom + 260) continue;
       const r = rt[i];
-      const shape = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : b.type;
+      const shape = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : isLightBlock(b) ? 'light' : b.type;
       const flash = r ? r.flash : 0;
       let col = 0x2ee6ff;
       let w = 0;
@@ -2719,7 +2728,7 @@ export class PlayScene extends Phaser.Scene {
         strength = 0.11 + flash * 0.55;
       } else if (shape === 'light') {
         col = b.color ?? 0xffb31f;
-        w = (b.type === 'custom' ? (b.size ?? 10) : (b.size ?? 10)) * 2.6;
+        w = isImageLight(b) ? Math.max(18, imageLightSize(b).w * 0.8) : (b.size ?? 10) * 2.6;
         yOff = 12;
         strength = 0.07 + flash * 0.45;
       } else if (shape === 'rollover') {
@@ -3168,6 +3177,7 @@ export class PlayScene extends Phaser.Scene {
     }
     const shape = b.type === 'custom' ? b.shape : b.type;
     if (
+      isLightBlock(b) ||
       shape === 'wall' ||
       shape === 'guide' ||
       shape === 'ramp' ||
