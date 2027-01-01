@@ -8,6 +8,7 @@ import { haptic } from '../src/haptics.js';
 import { playSfx, unlockAudio } from '../src/sfx.js';
 import { getPlayerConfig, normaliseStartConfig, schemeFor } from '../src/playerBridge.js';
 import { setActiveTable, highScoreFor, getTable } from '../src/tableData.js';
+import { isBumperBlock } from '../src/blocks.js';
 import {
   SANS,
   drawBackdrop,
@@ -431,7 +432,7 @@ export class PlayerSelectScene extends Phaser.Scene {
     let drawn = 0;
     for (const b of blocks) {
       if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
-      const shape = b.type === 'custom' ? b.shape : b.type;
+      const shape = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : b.type;
       if (!['bumper', 'sling', 'light', 'targets', 'targetSingle', 'rollover', 'spinner'].includes(shape)) continue;
       const x = ox + b.x * sx;
       const y = oy + b.y * sy;

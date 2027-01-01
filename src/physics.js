@@ -12,6 +12,7 @@ import {
   targetOffsets,
   localToWorld,
   customSize,
+  isBumperBlock,
   uphillPath,
   UPHILL_WIDTH,
   UPHILL_OPENING,
@@ -783,7 +784,7 @@ export class PinballSim {
   collideBumpers(b) {
     this.blocks.forEach((bumper, i) => {
       const isCustom = bumper.type === 'custom' && bumper.shape === 'bumper';
-      if (bumper.type !== 'bumper' && !isCustom) return;
+      if (!isBumperBlock(bumper) && !isCustom) return;
       const radius = isCustom ? customSize(bumper) : bumper.r;
       const minD = BALL_R + radius;
       const dx = b.x - bumper.x;

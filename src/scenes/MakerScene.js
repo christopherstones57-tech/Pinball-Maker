@@ -50,6 +50,7 @@ import {
   makeBlock,
   makeCustomDef,
   makeCustomBlock,
+  isBumperBlock,
   blockFields,
   blockLabel,
   isBlockRotatable
@@ -2133,7 +2134,7 @@ export class MakerScene extends Phaser.Scene {
     g.fillStyle(0xffffff, 0.9);
     g.fillCircle(b.x, b.y, 3.4);
 
-    if (b.type === 'bumper') {
+    if (isBumperBlock(b)) {
       const hx = b.x + (b.r + 18) * Math.SQRT1_2;
       const hy = b.y + (b.r + 18) * Math.SQRT1_2;
       g.fillStyle(0xffffff, 1);
@@ -2771,7 +2772,7 @@ export class MakerScene extends Phaser.Scene {
 
     // resize handle of the selected bumper
     const sel = this.selectedBlock();
-    if (sel && sel.type === 'bumper') {
+    if (sel && isBumperBlock(sel)) {
       const hx = sel.x + (sel.r + 18) * Math.SQRT1_2;
       const hy = sel.y + (sel.r + 18) * Math.SQRT1_2;
       const handleR = Math.max(4, 24 / (this.zoomLevel || 1));

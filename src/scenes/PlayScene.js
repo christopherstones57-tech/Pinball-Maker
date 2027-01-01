@@ -25,7 +25,7 @@ import {
   addLeaderboardScore
 } from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
-import { uphillLoopCenter } from '../blocks.js';
+import { uphillLoopCenter, isBumperBlock } from '../blocks.js';
 import {
   getMusicSettings,
   onMusicChange,
@@ -2559,7 +2559,7 @@ export class PlayScene extends Phaser.Scene {
     const half = this.viewHalf ?? TABLE.H / 2;
     for (const view of this.blockViews) {
       const bk = view.block;
-      const shape = bk.type === 'custom' ? bk.shape : bk.type;
+      const shape = bk.type === 'custom' ? bk.shape : isBumperBlock(bk) ? 'bumper' : bk.type;
       if (shape !== 'bumper') continue;
       if (bk.y < cy - half - 60 || bk.y > cy + half + 60) continue;
       this.spawnSparks(bk.x, bk.y, bk.color ?? 0x2ee6ff, 7, 420);
@@ -2698,7 +2698,7 @@ export class PlayScene extends Phaser.Scene {
       const b = this.layout.blocks[i];
       if (b.y < top - 40 || b.y > bottom + 260) continue;
       const r = rt[i];
-      const shape = b.type === 'custom' ? b.shape : b.type;
+      const shape = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : b.type;
       const flash = r ? r.flash : 0;
       let col = 0x2ee6ff;
       let w = 0;

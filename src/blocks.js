@@ -9,6 +9,21 @@ import { TABLE } from './table.js';
 export const BUMPER_COLORS = [0x2ee6ff, 0xff3fb4, 0xffb31f, 0x4dffb8, 0x9a6bff];
 export const SLING_COLOR = 0xff3fb4;
 
+// Built-in retro bumper caps, one block type per finish so they sit in the
+// Table Maker palette beside the neon round bumper.
+const CLASSIC_BUMPER_DEFS = [
+  { kind: 'bumperRed', label: 'RED BUMPER', short: 'RED', color: 0xe6212b },
+  { kind: 'bumperPurple', label: 'PURPLE BUMPER', short: 'PURPLE', color: 0x8c2bd6 },
+  { kind: 'bumperAmber', label: 'AMBER BUMPER', short: 'AMBER', color: 0xf2a900 },
+  { kind: 'bumperBlue', label: 'BLUE BUMPER', short: 'BLUE', color: 0x2440dc }
+];
+
+export const BUMPER_KINDS = ['bumper', ...CLASSIC_BUMPER_DEFS.map((d) => d.kind)];
+
+export function isBumperBlock(b) {
+  return !!b && BUMPER_KINDS.includes(b.type);
+}
+
 export const TARGET_SPACING = 26;
 export const TARGET_HALF_H = 5;
 export const TARGET_HALF_W = 10;
@@ -363,6 +378,25 @@ export function uphillFields() {
   ];
 }
 
+function classicBumper(def) {
+  return {
+    label: def.label,
+    short: def.short,
+    icon: 'circle-dot',
+    tint: def.color,
+    rotatable: false,
+    defaults: () => ({ r: 30, bounce: 0.55, points: 100, color: def.color, style: 'classic' }),
+    fields: [
+      num('r', 'RADIUS', 24, 56, 4),
+      num('bounce', 'BOUNCE', 0.2, 1, 0.05, { decimals: 2 }),
+      num('points', 'POINTS', 10, 500, 10),
+      colorField('COLOUR')
+    ],
+    hit: (b, x, y, pad) => Math.hypot(x - b.x, y - b.y) <= b.r + pad,
+    bounds: (b) => ({ x: b.x - b.r, y: b.y - b.r, w: b.r * 2, h: b.r * 2 })
+  };
+}
+
 // Each type: palette icon, defaults, settings fields, rotation support and
 // geometry helpers. `hit` and `bounds` are used by the editor; the physics
 // builds its collision shapes from the same helpers below.
@@ -383,6 +417,11 @@ export const BLOCK_TYPES = {
     hit: (b, x, y, pad) => Math.hypot(x - b.x, y - b.y) <= b.r + pad,
     bounds: (b) => ({ x: b.x - b.r, y: b.y - b.r, w: b.r * 2, h: b.r * 2 })
   },
+
+  bumperRed: classicBumper(CLASSIC_BUMPER_DEFS[0]),
+  bumperPurple: classicBumper(CLASSIC_BUMPER_DEFS[1]),
+  bumperAmber: classicBumper(CLASSIC_BUMPER_DEFS[2]),
+  bumperBlue: classicBumper(CLASSIC_BUMPER_DEFS[3]),
 
   sling: {
     label: 'SLINGSHOT',

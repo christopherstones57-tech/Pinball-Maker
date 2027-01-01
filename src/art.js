@@ -2,7 +2,8 @@
 // textures. Supersampled (2x) so it stays crisp on a phone screen.
 
 import { TABLE, WALL_DEFS, LANE_GATE } from './table.js';
-import { normalizeTableColors, colorHex, lightenColor } from './palette.js';
+import { normalizeTableColors, colorHex, lightenColor, darkenColor } from './palette.js';
+import { isBumperBlock } from './blocks.js';
 import { isBuiltinBg, isGifDataUrl, resolveBgImage } from './backgrounds.js';
 import { loadGifAnimation } from './gif.js';
 
@@ -1052,7 +1053,13 @@ export function applyTableBackdrop(scene, bg, onReady, colors) {
   return baseKey;
 }
 
-export const bumperTexKey = (b) => `bumper-${b.color.toString(16)}-${b.r}`;
+function bumperStyleOf(b) {
+  if (b.style === 'classic') return 'classic';
+  if (b.type && b.type !== 'bumper' && isBumperBlock(b)) return 'classic';
+  return 'neon';
+}
+
+export const bumperTexKey = (b) => `bumper-${bumperStyleOf(b)}-${b.color.toString(16)}-${b.r}`;
 export const bumperTexSize = (r) => Math.ceil(r * 1.55 * 2 * 4); // texture 4x, halo to the edge
 
 // Lighten a colour toward white, for the hot inner light of a bumper.
@@ -1064,138 +1071,500 @@ function lighten(color, k) {
   return (mix(r) << 16) | (mix(g) << 8) | mix(b);
 }
 
+// Classic retro pop-bumper cap: tinted rubber outer ring, brushed chrome bezel
+// with three screws, a translucent spoked plastic cap and a chrome centre dome.
+function drawClassicBumper(ctx, c, R, color) {
+  const col = hex(color);
+  const hot = hex(lighten(color, 0.55));
+  const pale = hex(lighten(color, 0.82));
+  const deep = hex(darkenColor(color, 0.5));
+  const edge = hex(darkenColor(color, 0.76));
+
+  // soft coloured halo so the bumper still glows on the dark playfield
+  const halo = ctx.createRadialGradient(c, c, R * 0.86, c, c, R * 1.55);
+  halo.addColorStop(0, col);
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = 0.42;
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, c * 2, c * 2);
+  ctx.globalAlpha = 1;
+
+  // raised shadow under the bumper
+  ctx.fillStyle = 'rgba(2,3,12,0.55)';
+  ctx.beginPath();
+  ctx.arc(c + R * 0.055, c + R * 0.085, R * 1.03, 0, Math.PI * 2);
+  ctx.fill();
+
+  // outer tinted rubber ring: outer radius = collision radius
+  const ringGrad = ctx.createLinearGradient(c - R * 0.85, c - R * 0.85, c + R * 0.85, c + R * 0.85);
+  ringGrad.addColorStop(0, hot);
+  ringGrad.addColorStop(0.34, col);
+  ringGrad.addColorStop(0.72, deep);
+  ringGrad.addColorStop(1, edge);
+  ctx.fillStyle = ringGrad;
+  ctx.beginPath();
+  ctx.arc(c, c, R, 0, Math.PI * 2);
+  ctx.fill();
+
+  // glossy rim highlight and dark underside
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = R * 0.045;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.945, Math.PI * 1.06, Math.PI * 1.62);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(4,2,10,0.4)';
+  ctx.lineWidth = R * 0.05;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.945, Math.PI * 0.06, Math.PI * 0.62);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(3,2,8,0.68)';
+  ctx.lineWidth = R * 0.03;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.985, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // brushed chrome bezel
+  const bezelOuter = R * 0.895;
+  const bezelInner = R * 0.63;
+  const bezelMid = (bezelOuter + bezelInner) / 2;
+
+  ctx.fillStyle = 'rgba(3,4,12,0.58)';
+  ctx.beginPath();
+  ctx.arc(c + R * 0.012, c + R * 0.018, bezelOuter * 1.015, 0, Math.PI * 2);
+  ctx.fill();
+
+  const metal = ctx.createLinearGradient(c - bezelOuter, c - bezelOuter, c + bezelOuter, c + bezelOuter);
+  metal.addColorStop(0, '#fbfdff');
+  metal.addColorStop(0.16, '#cfd7df');
+  metal.addColorStop(0.36, '#767f8a');
+  metal.addColorStop(0.5, '#eef3f8');
+  metal.addColorStop(0.68, '#8a939e');
+  metal.addColorStop(0.86, '#434b55');
+  metal.addColorStop(1, '#aeb7c1');
+  ctx.fillStyle = metal;
+  ctx.beginPath();
+  ctx.arc(c, c, bezelOuter, 0, Math.PI * 2);
+  ctx.fill();
+
+  // brushed reflections sweeping around the chrome band
+  const streak = (a0, a1, style, width) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.arc(c, c, bezelMid, a0, a1);
+    ctx.stroke();
+  };
+  streak(Math.PI * 1.02, Math.PI * 1.58, 'rgba(255,255,255,0.62)', R * 0.16);
+  streak(Math.PI * 1.68, Math.PI * 1.94, 'rgba(255,255,255,0.32)', R * 0.1);
+  streak(Math.PI * 0.08, Math.PI * 0.42, 'rgba(5,8,14,0.38)', R * 0.18);
+  streak(Math.PI * 0.56, Math.PI * 0.9, 'rgba(5,8,14,0.3)', R * 0.14);
+  streak(Math.PI * 0.2, Math.PI * 0.32, 'rgba(255,255,255,0.3)', R * 0.07);
+  streak(Math.PI * 1.7, Math.PI * 1.82, 'rgba(5,8,14,0.26)', R * 0.07);
+
+  // bezel bevels
+  ctx.strokeStyle = 'rgba(20,24,30,0.7)';
+  ctx.lineWidth = R * 0.026;
+  ctx.beginPath();
+  ctx.arc(c, c, bezelOuter, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = R * 0.018;
+  ctx.beginPath();
+  ctx.arc(c, c, bezelOuter - R * 0.028, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(10,12,18,0.8)';
+  ctx.lineWidth = R * 0.038;
+  ctx.beginPath();
+  ctx.arc(c, c, bezelInner, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = R * 0.014;
+  ctx.beginPath();
+  ctx.arc(c, c, bezelInner + R * 0.032, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // three cross-head screws on the bezel
+  const screwOrbit = bezelMid;
+  const screwR = R * 0.062;
+  const screwAngles = [-Math.PI / 2, Math.PI * 0.75, Math.PI / 4];
+  screwAngles.forEach((a, i) => {
+    const sx = c + Math.cos(a) * screwOrbit;
+    const sy = c + Math.sin(a) * screwOrbit;
+    ctx.fillStyle = 'rgba(6,8,14,0.78)';
+    ctx.beginPath();
+    ctx.arc(sx + screwR * 0.16, sy + screwR * 0.22, screwR * 1.16, 0, Math.PI * 2);
+    ctx.fill();
+    const sg = ctx.createRadialGradient(
+      sx - screwR * 0.34,
+      sy - screwR * 0.4,
+      screwR * 0.06,
+      sx,
+      sy,
+      screwR
+    );
+    sg.addColorStop(0, '#ffffff');
+    sg.addColorStop(0.38, '#d2d9e1');
+    sg.addColorStop(0.78, '#69717b');
+    sg.addColorStop(1, '#282e36');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(sx, sy, screwR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10,13,18,0.8)';
+    ctx.lineWidth = screwR * 0.16;
+    ctx.beginPath();
+    ctx.arc(sx, sy, screwR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(i * 0.55);
+    ctx.strokeStyle = 'rgba(12,15,20,0.86)';
+    ctx.lineWidth = screwR * 0.28;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-screwR * 0.52, 0);
+    ctx.lineTo(screwR * 0.52, 0);
+    ctx.moveTo(0, -screwR * 0.52);
+    ctx.lineTo(0, screwR * 0.52);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = screwR * 0.1;
+    ctx.beginPath();
+    ctx.moveTo(-screwR * 0.42, screwR * 0.2);
+    ctx.lineTo(screwR * 0.42, screwR * 0.2);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // translucent spoked plastic cap inside the bezel
+  const wheelR = bezelInner;
+  ctx.fillStyle = edge;
+  ctx.beginPath();
+  ctx.arc(c, c, wheelR, 0, Math.PI * 2);
+  ctx.fill();
+
+  const baseGrad = ctx.createRadialGradient(
+    c - wheelR * 0.16,
+    c - wheelR * 0.2,
+    wheelR * 0.05,
+    c,
+    c,
+    wheelR
+  );
+  baseGrad.addColorStop(0, pale);
+  baseGrad.addColorStop(0.3, hot);
+  baseGrad.addColorStop(0.68, col);
+  baseGrad.addColorStop(1, deep);
+  ctx.fillStyle = baseGrad;
+  ctx.beginPath();
+  ctx.arc(c, c, wheelR * 0.98, 0, Math.PI * 2);
+  ctx.fill();
+
+  const fins = 12;
+  for (let i = 0; i < fins; i++) {
+    const a = (i / fins) * Math.PI * 2 + Math.PI / fins;
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate(a);
+    const r0 = wheelR * 0.3;
+    const r1 = wheelR * 0.975;
+    const w0 = wheelR * 0.046;
+    const w1 = wheelR * 0.112;
+    // dark trough behind the rib
+    ctx.fillStyle = 'rgba(8,4,16,0.34)';
+    ctx.beginPath();
+    ctx.moveTo(r0 * 0.9, -w0 * 0.58);
+    ctx.lineTo(r1, -w1 * 0.58);
+    ctx.lineTo(r1, w1 * 0.58);
+    ctx.lineTo(r0 * 0.9, w0 * 0.58);
+    ctx.closePath();
+    ctx.fill();
+    const rib = ctx.createLinearGradient(r0, 0, r1, 0);
+    rib.addColorStop(0, pale);
+    rib.addColorStop(0.4, col);
+    rib.addColorStop(1, deep);
+    ctx.fillStyle = rib;
+    ctx.beginPath();
+    ctx.moveTo(r0, -w0);
+    ctx.lineTo(r1, -w1);
+    ctx.quadraticCurveTo(r1 + wheelR * 0.022, 0, r1, w1);
+    ctx.lineTo(r0, w0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = wheelR * 0.014;
+    ctx.beginPath();
+    ctx.moveTo(r0, -w0);
+    ctx.lineTo(r1, -w1);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(6,3,14,0.45)';
+    ctx.lineWidth = wheelR * 0.014;
+    ctx.beginPath();
+    ctx.moveTo(r0, w0);
+    ctx.lineTo(r1, w1);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = wheelR * 0.012;
+    ctx.beginPath();
+    ctx.moveTo(r0 + wheelR * 0.03, -w0 * 0.35);
+    ctx.lineTo(r1 - wheelR * 0.03, -w1 * 0.42);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // glossy sheen across the translucent cap
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(c, c, wheelR * 0.98, 0, Math.PI * 2);
+  ctx.clip();
+  const sheen = ctx.createRadialGradient(
+    c - wheelR * 0.35,
+    c - wheelR * 0.42,
+    wheelR * 0.05,
+    c - wheelR * 0.35,
+    c - wheelR * 0.42,
+    wheelR * 0.95
+  );
+  sheen.addColorStop(0, 'rgba(255,255,255,0.45)');
+  sheen.addColorStop(0.45, 'rgba(255,255,255,0.12)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(c - wheelR, c - wheelR, wheelR * 2, wheelR * 2);
+  const shade = ctx.createRadialGradient(
+    c + wheelR * 0.4,
+    c + wheelR * 0.46,
+    wheelR * 0.05,
+    c + wheelR * 0.4,
+    c + wheelR * 0.46,
+    wheelR * 0.95
+  );
+  shade.addColorStop(0, 'rgba(0,0,0,0.38)');
+  shade.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(c - wheelR, c - wheelR, wheelR * 2, wheelR * 2);
+  ctx.restore();
+
+  // raised rings of the cap
+  ctx.strokeStyle = 'rgba(8,4,16,0.45)';
+  ctx.lineWidth = wheelR * 0.05;
+  ctx.beginPath();
+  ctx.arc(c, c, wheelR * 0.31, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = wheelR * 0.02;
+  ctx.beginPath();
+  ctx.arc(c, c, wheelR * 0.3, Math.PI * 1.02, Math.PI * 1.62);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = wheelR * 0.024;
+  ctx.beginPath();
+  ctx.arc(c, c, wheelR * 0.955, Math.PI * 1.04, Math.PI * 1.62);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(6,3,14,0.5)';
+  ctx.lineWidth = wheelR * 0.03;
+  ctx.beginPath();
+  ctx.arc(c, c, wheelR * 0.975, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // centre chrome dome
+  const domeR = R * 0.205;
+  const collar = domeR * 1.26;
+  const collarGrad = ctx.createLinearGradient(c - collar, c - collar, c + collar, c + collar);
+  collarGrad.addColorStop(0, '#f8fbff');
+  collarGrad.addColorStop(0.36, '#a1abb7');
+  collarGrad.addColorStop(0.62, '#eef3f8');
+  collarGrad.addColorStop(1, '#49515b');
+  ctx.fillStyle = collarGrad;
+  ctx.beginPath();
+  ctx.arc(c, c, collar, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(10,12,18,0.7)';
+  ctx.lineWidth = domeR * 0.12;
+  ctx.beginPath();
+  ctx.arc(c, c, collar, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = domeR * 0.07;
+  ctx.beginPath();
+  ctx.arc(c, c, collar - domeR * 0.1, Math.PI * 1.05, Math.PI * 1.6);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(5,7,12,0.75)';
+  ctx.beginPath();
+  ctx.arc(c + domeR * 0.05, c + domeR * 0.07, domeR, 0, Math.PI * 2);
+  ctx.fill();
+  const domeGrad = ctx.createRadialGradient(
+    c - domeR * 0.36,
+    c - domeR * 0.4,
+    domeR * 0.05,
+    c,
+    c,
+    domeR * 1.04
+  );
+  domeGrad.addColorStop(0, '#ffffff');
+  domeGrad.addColorStop(0.22, '#eef3f8');
+  domeGrad.addColorStop(0.5, '#a5afbb');
+  domeGrad.addColorStop(0.78, '#58606b');
+  domeGrad.addColorStop(1, '#232931');
+  ctx.fillStyle = domeGrad;
+  ctx.beginPath();
+  ctx.arc(c, c, domeR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.beginPath();
+  ctx.ellipse(c - domeR * 0.34, c - domeR * 0.4, domeR * 0.34, domeR * 0.2, -0.65, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+  ctx.lineWidth = domeR * 0.08;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(c, c, domeR * 0.84, Math.PI * 0.08, Math.PI * 0.44);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = Math.max(0.5, domeR * 0.05);
+  ctx.beginPath();
+  ctx.arc(c, c, domeR, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function drawNeonBumper(ctx, c, R, color) {
+  const col = hex(color);
+  const hot = hex(lighten(color, 0.62));
+
+  // halo
+  const halo = ctx.createRadialGradient(c, c, R * 0.86, c, c, R * 1.55);
+  halo.addColorStop(0, col);
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, c * 2, c * 2);
+  ctx.globalAlpha = 1;
+
+  // cast shadow under the bumper for a raised 3D look
+  ctx.fillStyle = 'rgba(2,3,12,0.55)';
+  ctx.beginPath();
+  ctx.arc(c + 3, c + 5, R * 1.04, 0, Math.PI * 2);
+  ctx.fill();
+
+  // extruded dark base ring
+  ctx.fillStyle = '#050718';
+  ctx.beginPath();
+  ctx.arc(c + 1.5, c + 3, R, 0, Math.PI * 2);
+  ctx.fill();
+
+  // outer ring: radius = collision radius
+  ctx.save();
+  ctx.shadowColor = col;
+  ctx.shadowBlur = 11;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = R * 0.22;
+  ctx.beginPath();
+  ctx.arc(c, c, R, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // ring bevel: bright rim on top-left, shaded inner edge below
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = R * 0.07;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(c, c, R, Math.PI * 1.05, Math.PI * 1.72);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(4,6,24,0.55)';
+  ctx.lineWidth = R * 0.08;
+  ctx.beginPath();
+  ctx.arc(c, c, R, Math.PI * 0.05, Math.PI * 0.72);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(c, c, R, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // glowing face disc
+  const face = ctx.createRadialGradient(c - R * 0.3, c - R * 0.34, 2, c, c, R * 0.84);
+  face.addColorStop(0, '#ffffff');
+  face.addColorStop(0.3, hot);
+  face.addColorStop(0.78, col);
+  face.addColorStop(1, '#101436');
+  ctx.fillStyle = face;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.84, 0, Math.PI * 2);
+  ctx.fill();
+
+  // face inner shadow at the bottom-right and glossy rim at the top-left
+  ctx.strokeStyle = 'rgba(4,6,24,0.4)';
+  ctx.lineWidth = R * 0.13;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.78, Math.PI * 0.05, Math.PI * 0.72);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = R * 0.08;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.78, Math.PI * 1.08, Math.PI * 1.65);
+  ctx.stroke();
+
+  // spokes
+  ctx.save();
+  ctx.translate(c, c);
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.beginPath();
+    ctx.moveTo(R * 0.42, 0);
+    ctx.lineTo(R * 0.7, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // raised cap with its own bevel and shadow
+  ctx.fillStyle = 'rgba(2,3,12,0.5)';
+  ctx.beginPath();
+  ctx.arc(c + 1.5, c + 2.5, R * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0a1030';
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.36, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.36, Math.PI * 1.05, Math.PI * 1.7);
+  ctx.stroke();
+  const capGrad = ctx.createRadialGradient(c - R * 0.08, c - R * 0.1, 1, c, c, R * 0.24);
+  capGrad.addColorStop(0, '#ffffff');
+  capGrad.addColorStop(0.5, hot);
+  capGrad.addColorStop(1, col);
+  ctx.fillStyle = capGrad;
+  ctx.beginPath();
+  ctx.arc(c, c, R * 0.24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(c - 2.4, c - 2.4, R * 0.1, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 export function makeBumperTexture(scene, b) {
   const key = bumperTexKey(b);
   const size = bumperTexSize(b.r);
+  const style = bumperStyleOf(b);
   canvasOf(scene, key, size, size, (ctx) => {
     ctx.scale(4, 4);
     const c = size / 8;
-    const R = b.r;
-    const col = hex(b.color);
-    const hot = hex(lighten(b.color, 0.62));
-
-    // halo
-    const halo = ctx.createRadialGradient(c, c, R * 0.86, c, c, R * 1.55);
-    halo.addColorStop(0, col);
-    halo.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, size / 4, size / 4);
-    ctx.globalAlpha = 1;
-
-    // cast shadow under the bumper for a raised 3D look
-    ctx.fillStyle = 'rgba(2,3,12,0.55)';
-    ctx.beginPath();
-    ctx.arc(c + 3, c + 5, R * 1.04, 0, Math.PI * 2);
-    ctx.fill();
-
-    // extruded dark base ring
-    ctx.fillStyle = '#050718';
-    ctx.beginPath();
-    ctx.arc(c + 1.5, c + 3, R, 0, Math.PI * 2);
-    ctx.fill();
-
-    // outer ring: radius = collision radius
-    ctx.save();
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 11;
-    ctx.strokeStyle = col;
-    ctx.lineWidth = R * 0.22;
-    ctx.beginPath();
-    ctx.arc(c, c, R, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // ring bevel: bright rim on top-left, shaded inner edge below
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-    ctx.lineWidth = R * 0.07;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(c, c, R, Math.PI * 1.05, Math.PI * 1.72);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(4,6,24,0.55)';
-    ctx.lineWidth = R * 0.08;
-    ctx.beginPath();
-    ctx.arc(c, c, R, Math.PI * 0.05, Math.PI * 0.72);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(c, c, R, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // glowing face disc
-    const face = ctx.createRadialGradient(c - R * 0.3, c - R * 0.34, 2, c, c, R * 0.84);
-    face.addColorStop(0, '#ffffff');
-    face.addColorStop(0.3, hot);
-    face.addColorStop(0.78, col);
-    face.addColorStop(1, '#101436');
-    ctx.fillStyle = face;
-    ctx.beginPath();
-    ctx.arc(c, c, R * 0.84, 0, Math.PI * 2);
-    ctx.fill();
-
-    // face inner shadow at the bottom-right and glossy rim at the top-left
-    ctx.strokeStyle = 'rgba(4,6,24,0.4)';
-    ctx.lineWidth = R * 0.13;
-    ctx.beginPath();
-    ctx.arc(c, c, R * 0.78, Math.PI * 0.05, Math.PI * 0.72);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-    ctx.lineWidth = R * 0.08;
-    ctx.beginPath();
-    ctx.arc(c, c, R * 0.78, Math.PI * 1.08, Math.PI * 1.65);
-    ctx.stroke();
-
-    // spokes
-    ctx.save();
-    ctx.translate(c, c);
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 8; i++) {
-      ctx.rotate(Math.PI / 4);
-      ctx.beginPath();
-      ctx.moveTo(R * 0.42, 0);
-      ctx.lineTo(R * 0.7, 0);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // raised cap with its own bevel and shadow
-    ctx.fillStyle = 'rgba(2,3,12,0.5)';
-    ctx.beginPath();
-    ctx.arc(c + 1.5, c + 2.5, R * 0.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#0a1030';
-    ctx.beginPath();
-    ctx.arc(c, c, R * 0.36, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(c, c, R * 0.36, Math.PI * 1.05, Math.PI * 1.7);
-    ctx.stroke();
-    const capGrad = ctx.createRadialGradient(c - R * 0.08, c - R * 0.1, 1, c, c, R * 0.24);
-    capGrad.addColorStop(0, '#ffffff');
-    capGrad.addColorStop(0.5, hot);
-    capGrad.addColorStop(1, col);
-    ctx.fillStyle = capGrad;
-    ctx.beginPath();
-    ctx.arc(c, c, R * 0.24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(c - 2.4, c - 2.4, R * 0.1, 0, Math.PI * 2);
-    ctx.fill();
+    if (style === 'classic') drawClassicBumper(ctx, c, b.r, b.color);
+    else drawNeonBumper(ctx, c, b.r, b.color);
   });
   return key;
 }
 
 export function makeBumperTextures(scene, blocks) {
   for (const b of blocks) {
-    if (b.type === 'bumper') makeBumperTexture(scene, b);
+    if (isBumperBlock(b)) makeBumperTexture(scene, b);
   }
 }
 

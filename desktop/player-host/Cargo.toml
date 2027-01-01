@@ -1,6 +1,6 @@
 [package]
 name = "pinball-player-host"
-version = "0.7.0"
+version = "0.7.1"
 description = "Standalone Windows player host for Pinball Maker exported games"
 edition = "2021"
 

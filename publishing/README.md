@@ -10,6 +10,10 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.1
+
+Pinball Maker 0.7.1 adds four built-in retro chrome-ringed bumpers — red, purple, amber and blue — to the Table Maker palette, each with the same radius, bounce, points and colour settings and full physics and sound as the round bumper.
+
 ## What's new in 0.7.0
 
 Pinball Maker can now export finished tables as standalone Windows games: on

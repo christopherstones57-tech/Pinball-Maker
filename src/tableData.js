@@ -7,6 +7,7 @@
 import {
   migrateLayout,
   BLOCK_TYPES,
+  isBumperBlock,
   slingPoints,
   guidePoints,
   rampPaths,
@@ -70,7 +71,7 @@ function strokePath(ctx, pts, k) {
 }
 
 function drawThumbBlock(ctx, b, k) {
-  const visible = b.type === 'custom' ? b.shape : b.type;
+  const visible = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : b.type;
   const color = b.color ?? (BLOCK_TYPES[b.type] && BLOCK_TYPES[b.type].tint) ?? 0xffffff;
   ctx.save();
   ctx.strokeStyle = hex(color);
@@ -81,7 +82,7 @@ function drawThumbBlock(ctx, b, k) {
   if (visible === 'bumper' || visible === 'spinner' || visible === 'light') {
     let r = 24;
     if (b.type === 'custom') r = b.size ?? 24;
-    else if (b.type === 'bumper') r = b.r ?? 30;
+    else if (isBumperBlock(b)) r = b.r ?? 30;
     else if (b.type === 'light') r = b.size ?? 10;
     else r = SPINNER_RADIUS;
     const rr = Math.max(1.5, r * k);

@@ -18,7 +18,7 @@ import {
   makeLightTexture,
   makeCustomTextures
 } from './blockart.js';
-import { targetOffsets, targetSpec } from './blocks.js';
+import { targetOffsets, targetSpec, isBumperBlock } from './blocks.js';
 
 const ADD = Phaser.BlendModes.ADD;
 
@@ -68,7 +68,7 @@ export class BlockView {
       return;
     }
 
-    if (b.type === 'bumper') {
+    if (isBumperBlock(b)) {
       const size = bumperTexSize(b.r) / 4;
       this.parts.img = this.addImg(makeBumperTexture(s, b), 0, 0, size, size);
       this.parts.size = size;
@@ -177,7 +177,7 @@ export class BlockView {
   // the editor); time is the scene clock in ms, used for blinking lights.
   update(rt, time) {
     const b = this.block;
-    const kind = b.type === 'custom' ? b.shape : b.type;
+    const kind = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : b.type;
     const flash = rt ? rt.flash : 0;
     if (this.glow) {
       const t = time || 0;
