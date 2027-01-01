@@ -300,6 +300,174 @@ export function buildThumbnail(layout) {
 
 let cache = null;
 
+// --- image storage ---------------------------------------------------------
+// Imported GIFs and photos are far bigger than localStorage's ~5 MB quota, so
+// they are kept in IndexedDB while the small table list stays in localStorage.
+// hydrateTableImages() loads them into memory before the game boots, which
+// keeps every table read synchronous for the rest of the app.
+
+const IMG_DB_NAME = 'pinballMaker.images.v1';
+const IMG_STORE_NAME = 'images';
+const IMG_PREFIXES = ['pinballMaker.bg.', 'pinballMaker.decal.'];
+
+let imageMem = new Map();
+let imageStored = new Map();
+let imageDb = null;
+let imageDbTried = false;
+let imageDbPromise = null;
+let imageWriteChain = Promise.resolve();
+let imageStorageMode = 'local';
+
+function isTableImageKey(key) {
+  return typeof key === 'string' && IMG_PREFIXES.some((p) => key.startsWith(p));
+}
+
+function openImageDb() {
+  if (imageDbPromise) return imageDbPromise;
+  imageDbPromise = new Promise((resolve) => {
+    let done = false;
+    const finish = (db) => {
+      if (done) return;
+      done = true;
+      resolve(db);
+    };
+    try {
+      if (typeof indexedDB === 'undefined') {
+        finish(null);
+        return;
+      }
+      const req = indexedDB.open(IMG_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        try {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IMG_STORE_NAME)) db.createObjectStore(IMG_STORE_NAME);
+        } catch (e) {
+          // createObjectStore is best-effort
+        }
+      };
+      req.onsuccess = () => finish(req.result);
+      req.onerror = () => finish(null);
+      req.onblocked = () => finish(null);
+    } catch (e) {
+      finish(null);
+    }
+    setTimeout(() => finish(null), 2500);
+  });
+  return imageDbPromise;
+}
+
+function idbReadAll(db) {
+  return new Promise((resolve) => {
+    const out = new Map();
+    try {
+      const tx = db.transaction(IMG_STORE_NAME, 'readonly');
+      const req = tx.objectStore(IMG_STORE_NAME).openCursor();
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) {
+          resolve(out);
+          return;
+        }
+        if (typeof cur.value === 'string') out.set(String(cur.key), cur.value);
+        cur.continue();
+      };
+      req.onerror = () => resolve(out);
+    } catch (e) {
+      resolve(out);
+    }
+  });
+}
+
+function idbWrite(entries, removals) {
+  return new Promise((resolve) => {
+    if (!imageDb) {
+      resolve(false);
+      return;
+    }
+    try {
+      const tx = imageDb.transaction(IMG_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(IMG_STORE_NAME);
+      for (const [k, v] of entries) store.put(v, k);
+      for (const k of removals) store.delete(k);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (e) {
+      resolve(false);
+    }
+  });
+}
+
+function legacyTableImages() {
+  const out = new Map();
+  try {
+    const ls = window.localStorage;
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (!k || !isTableImageKey(k)) continue;
+      const v = ls.getItem(k);
+      if (v) out.set(k, v);
+    }
+  } catch (e) {
+    // storage unavailable
+  }
+  return out;
+}
+
+function removeLegacyImages(keys) {
+  try {
+    for (const k of keys) window.localStorage.removeItem(k);
+  } catch (e) {
+    // ignore
+  }
+}
+
+function readStoredImage(key) {
+  if (imageMem.has(key)) return imageMem.get(key) || null;
+  try {
+    return window.localStorage.getItem(key) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Move the table images into IndexedDB and load them into memory. Called once
+// before the game starts; safe to call when IndexedDB is unavailable.
+export async function hydrateTableImages() {
+  if (imageDbTried) return;
+  imageDbTried = true;
+  const legacy = legacyTableImages();
+  imageDb = await openImageDb();
+  if (!imageDb) {
+    imageStorageMode = 'local';
+    for (const [k, v] of legacy) imageMem.set(k, v);
+    return;
+  }
+  const stored = await idbReadAll(imageDb);
+  imageMem = stored;
+  imageStored = new Map(stored);
+  const migrated = [];
+  for (const [k, v] of legacy) {
+    if (!imageMem.has(k)) {
+      imageMem.set(k, v);
+      migrated.push([k, v]);
+    }
+  }
+  if (migrated.length) {
+    const ok = await idbWrite(migrated, []);
+    if (ok) {
+      for (const [k, v] of migrated) imageStored.set(k, v);
+      removeLegacyImages(legacy.keys());
+      imageStorageMode = 'idb';
+    } else {
+      imageStorageMode = 'local';
+    }
+  } else {
+    removeLegacyImages(legacy.keys());
+    imageStorageMode = 'idb';
+  }
+}
+
 function readTable(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
   const rawLayout = raw.layout && typeof raw.layout === 'object' ? raw.layout : null;
@@ -312,22 +480,12 @@ function readTable(raw) {
     : TABLE_ANGLE.default;
   layout.colors = normalizeTableColors(layout.colors);
   layout.missions = normalizeMissions(layout.missions);
-  layout.bg = null;
-  try {
-    layout.bg = window.localStorage.getItem(bgKey(raw.id)) || null;
-  } catch (e) {
-    layout.bg = null;
-  }
+  layout.bg = readStoredImage(bgKey(raw.id));
   const decalGeom = Array.isArray(rawLayout && rawLayout.decals) ? rawLayout.decals : [];
   const hydrated = [];
   for (const d of decalGeom) {
     if (!d || typeof d.id !== 'string') continue;
-    let src = null;
-    try {
-      src = window.localStorage.getItem(decalKey(raw.id, d.id));
-    } catch (e) {
-      src = null;
-    }
+    const src = readStoredImage(decalKey(raw.id, d.id));
     if (src) hydrated.push({ ...d, src });
   }
   layout.decals = normalizeDecals(hydrated);
@@ -420,7 +578,51 @@ function persist(store) {
   } catch (e) {
     return { ok: false, bgSaved: false };
   }
+  const desired = new Map();
+  for (const t of store.tables) {
+    if (typeof t.layout.bg === 'string' && t.layout.bg) desired.set(bgKey(t.id), t.layout.bg);
+    for (const d of t.layout.decals || []) {
+      if (d && typeof d.id === 'string' && typeof d.src === 'string' && d.src) {
+        desired.set(decalKey(t.id, d.id), d.src);
+      }
+    }
+  }
+  const stale = [];
+  for (const k of imageMem.keys()) {
+    if (!desired.has(k)) stale.push(k);
+  }
+  for (const [k, v] of desired) imageMem.set(k, v);
+  for (const k of stale) imageMem.delete(k);
+
+  if (imageStorageMode === 'idb' && imageDb) {
+    const writes = [];
+    for (const [k, v] of desired) {
+      if (imageStored.get(k) !== v) writes.push([k, v]);
+    }
+    const removals = stale.filter((k) => imageStored.has(k));
+    for (const k of stale) imageStored.delete(k);
+    if (writes.length || removals.length) {
+      imageWriteChain = imageWriteChain.then(async () => {
+        const saved = await idbWrite(writes, removals);
+        if (saved) {
+          for (const [k, v] of writes) {
+            if (imageMem.get(k) === v) imageStored.set(k, v);
+          }
+          for (const k of removals) {
+            if (!imageMem.has(k)) imageStored.delete(k);
+          }
+        }
+        return saved;
+      });
+    }
+    // IndexedDB owns the pictures now; drop any old localStorage copies.
+    removeLegacyImages([...desired.keys(), ...stale]);
+    cache = store;
+    return { ok: true, bgSaved: true };
+  }
+
   let bgSaved = true;
+  removeLegacyImages(stale);
   for (const t of store.tables) {
     try {
       if (t.layout.bg) window.localStorage.setItem(bgKey(t.id), t.layout.bg);
@@ -437,7 +639,7 @@ function persist(store) {
     }
   }
   cache = store;
-  return { ok, bgSaved };
+  return { ok: true, bgSaved };
 }
 
 // --- public api ------------------------------------------------------------

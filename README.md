@@ -1,6 +1,6 @@
 # Pinball Maker
 
-Version 0.7.9
+Version 0.7.10
 
 A neon HD pinball game and table builder with a built-in Windows game exporter. Play a full physics pinball table — plunger, flippers, glowing bumpers, slingshots, drain, multiball and tilt — then build your own table in the Table Maker: place, drag, rotate, tweak, duplicate, delete, undo, clear, save, and set a PNG/JPG background before previewing your table instantly. Share any table as a copyable code or JSON file, import one into a free slot, and export up to five tables as a standalone Windows `.exe` with its own custom start screen, icon and high scores.
 

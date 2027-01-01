@@ -10,6 +10,10 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.10
+
+Pinball Maker 0.7.10 fixes saving tables with imported GIFs and photos: table pictures are now kept in browser IndexedDB storage instead of the small localStorage quota, so tables with several GIFs save reliably and reload with every picture intact. Existing saved pictures are moved over automatically.
+
 ## What's new in 0.7.9
 
 Pinball Maker 0.7.9 adds five built-in pixel insert lights to the Table Maker: a green arrow, a purple shield, a ring of colour lights, green chevrons and a cyan arc. Each lights up as the ball rolls over it, can blink, and has an EDGES SOLID option in its settings so its visible edges can be made solid for the ball — or left off so the ball rolls straight over it.
