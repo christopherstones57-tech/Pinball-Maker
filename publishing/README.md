@@ -10,6 +10,10 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.5
+
+Pinball Maker 0.7.5 makes imported animated GIF pictures resizable: drag the corner handle or use the +/- size buttons to resize them live without reloading or interrupting the animation.
+
 ## What's new in 0.7.4
 
 Pinball Maker 0.7.4 gives the jump ramp solid side rails so balls bounce off its sides, and the bullseye jump target now only flashes and awards its big score when struck by a ball that has just been launched up a jump ramp. Other balls bounce harmlessly off the target.

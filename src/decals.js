@@ -228,7 +228,22 @@ function mountGifDecal(scene, container, decal) {
     if (!entry.images.size && map.get(key) === entry) map.delete(key);
   });
   container.add(img);
-  return { decal, img };
+  return { decal, img, gifEntry: entry };
+}
+
+// Resize a mounted decal in place. Animated GIF frames share one texture, so
+// changing the display size updates the image and its stored target size
+// without reloading or interrupting the animation.
+export function resizeDecalItem(item, w, h) {
+  if (!item || !item.img) return;
+  item.img.setDisplaySize(w, h);
+  if (item.decal) {
+    item.decal.w = w;
+    item.decal.h = h;
+  }
+  if (item.gifEntry) {
+    item.gifEntry.images.set(item.img, { w, h });
+  }
 }
 
 // Advance the animated pictures of a scene; each scene calls this from its

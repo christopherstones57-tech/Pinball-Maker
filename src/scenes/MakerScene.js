@@ -73,6 +73,7 @@ import {
   normalizeDecals,
   decalContains,
   mountDecals,
+  resizeDecalItem,
   updateDecalAnimations
 } from '../decals.js';
 import { loadGifAnimation } from '../gif.js';
@@ -1732,7 +1733,7 @@ export class MakerScene extends Phaser.Scene {
     g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 10);
     this.decalPanelTitle.setPosition(px + 10, py + 20).setFontSize(pw < 170 ? 10 : 12);
     this.decalPanelHint.setPosition(px + 10, py + 72).setWordWrapWidth(Math.max(40, pw - 20));
-    this.decalPanelHint.setText(`DRAG TO MOVE · ${Math.round(d.w)}x${Math.round(d.h)}`);
+    this.decalPanelHint.setText(`DRAG TO MOVE · CORNER TO RESIZE · ${Math.round(d.w)}x${Math.round(d.h)}`);
     const bs = pw >= 140 ? 24 : 20;
     const gap = 3;
     let bx = px + pw - 10 - bs / 2;
@@ -1900,7 +1901,11 @@ export class MakerScene extends Phaser.Scene {
     d.w = nw;
     d.h = nh;
     setDraft(this.layout);
-    this.refresh();
+    const item = this.decalItems.find((it) => it.decal.id === d.id);
+    if (item) resizeDecalItem(item, nw, nh);
+    else this.refresh();
+    this.drawOverlay(this.time ? this.time.now : 0);
+    this.refreshDecalPanel();
     haptic('tick');
   }
 
@@ -1910,7 +1915,15 @@ export class MakerScene extends Phaser.Scene {
     this.pushUndo();
     d.rot = (d.rot || 0) + Math.PI / 12;
     setDraft(this.layout);
-    this.refresh();
+    const item = this.decalItems.find((it) => it.decal.id === d.id);
+    if (item) {
+      item.img.setRotation(d.rot);
+      if (item.decal) item.decal.rot = d.rot;
+    } else {
+      this.refresh();
+    }
+    this.drawOverlay(this.time ? this.time.now : 0);
+    this.refreshDecalPanel();
     haptic('tick');
   }
 
@@ -2124,6 +2137,15 @@ export class MakerScene extends Phaser.Scene {
         }
         g.lineStyle(1.5, 0x2ee6ff, 0.9);
         g.strokeCircle(d.x, d.y, 4);
+        // corner resize handle for pictures and animated GIFs
+        const hx = d.x + (d.w / 2) * c - (d.h / 2) * s;
+        const hy = d.y + (d.w / 2) * s + (d.h / 2) * c;
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(hx, hy, 8);
+        g.lineStyle(2, 0x2ee6ff, 1);
+        g.strokeCircle(hx, hy, 8);
+        g.fillStyle(0x0a1030, 1);
+        g.fillCircle(hx, hy, 2.5);
       }
       return;
     }
@@ -2787,6 +2809,29 @@ export class MakerScene extends Phaser.Scene {
       }
     }
 
+    // resize handle of the selected picture (including animated GIFs)
+    const selDec = this.selectedDecalObj();
+    if (selDec) {
+      const c = Math.cos(selDec.rot || 0);
+      const s = Math.sin(selDec.rot || 0);
+      const hx = selDec.x + (selDec.w / 2) * c - (selDec.h / 2) * s;
+      const hy = selDec.y + (selDec.w / 2) * s + (selDec.h / 2) * c;
+      const handleR = Math.max(5, 26 / (this.zoomLevel || 1));
+      if (Math.hypot(pt.x - hx, pt.y - hy) < handleR) {
+        this.drag = {
+          kind: 'decalResize',
+          pointerId: id,
+          id: selDec.id,
+          startW: selDec.w,
+          startH: selDec.h,
+          startDist: Math.max(4, Math.hypot(pt.x - selDec.x, pt.y - selDec.y)),
+          snapshot: JSON.stringify(this.layout),
+          pushed: false
+        };
+        return;
+      }
+    }
+
     const hit = this.hitTest(pt);
     if (hit < 0) {
       const di = this.hitTestDecal(pt);
@@ -2884,6 +2929,23 @@ export class MakerScene extends Phaser.Scene {
     if (!this.drag) return;
     if (this.drag.pointerId !== undefined && this.drag.pointerId !== id) return;
     const pt = this.screenToWorld(pointer.x, pointer.y);
+    if (this.drag.kind === 'decalResize') {
+      const d = this.selectedDecalObj();
+      if (!d) return;
+      const dist = Math.hypot(pt.x - d.x, pt.y - d.y);
+      const f = dist / this.drag.startDist;
+      const nw = Math.max(24, Math.min(TABLE.W * 1.5, this.drag.startW * f));
+      const nh = Math.max(24, Math.min(TABLE.H * 1.5, this.drag.startH * f));
+      if (Math.abs(nw - d.w) > 0.05 || Math.abs(nh - d.h) > 0.05) {
+        this.pushDragUndo();
+        d.w = nw;
+        d.h = nh;
+        const item = this.decalItems.find((it) => it.decal.id === d.id);
+        if (item) resizeDecalItem(item, nw, nh);
+        this.drawOverlay(this.time.now);
+      }
+      return;
+    }
     if (this.drag.kind === 'decal') {
       const d = this.selectedDecalObj();
       if (!d) return;
@@ -2898,7 +2960,13 @@ export class MakerScene extends Phaser.Scene {
         d.x = nx;
         d.y = ny;
         const item = this.decalItems.find((it) => it.decal.id === d.id);
-        if (item) item.img.setPosition(nx, ny);
+        if (item) {
+          item.img.setPosition(nx, ny);
+          if (item.decal) {
+            item.decal.x = nx;
+            item.decal.y = ny;
+          }
+        }
         this.drawOverlay(this.time.now);
       }
       return;
