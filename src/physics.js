@@ -233,7 +233,8 @@ export class PinballSim {
       active: true,
       ride: null,
       idleTime: 0,
-      flipperIdle: 0
+      flipperIdle: 0,
+      jumpAir: 0
     };
   }
 
@@ -441,6 +442,7 @@ export class PinballSim {
         this.updateRide(b, b.ride, dt);
         continue;
       }
+      if (b.jumpAir > 0) b.jumpAir = Math.max(0, b.jumpAir - dt);
       if (this.craneRide && this.craneRide.ball === b) continue;
 
       b.inLane = b.x > TABLE.lane.x0 - 2 && b.y > TABLE.lane.top - 10;
@@ -571,8 +573,7 @@ export class PinballSim {
       const lx = dx * c + dy * s;
       const ly = -dx * s + dy * c;
       const { w } = jumpRampSize(blk);
-      const half = w / 2 + 6;
-      if (lx < -18 || lx > 26 || Math.abs(ly) > half) continue;
+      if (lx < -18 || lx > 24 || Math.abs(ly) > w * 0.46) continue;
       const vAlong = b.vx * c + b.vy * s;
       if (vAlong < 10) continue;
       const raw = Math.max(420, Math.min(840, 380 + vAlong * 0.55));
@@ -585,6 +586,7 @@ export class PinballSim {
         loopsDone: 0
       };
       b.inLane = false;
+      b.jumpAir = 0;
       this.setRidePos(b, b.ride);
       return true;
     }
@@ -750,6 +752,7 @@ export class PinballSim {
         b.vx = Math.cos(ang) * launch;
         b.vy = Math.sin(ang) * launch;
         b.ride = null;
+        b.jumpAir = 1.6;
         const rt = this.rt[tr.i];
         if (rt) rt.flash = 1;
         if (this.onJumpRamp) this.onJumpRamp(tr.i);
@@ -919,11 +922,13 @@ export class PinballSim {
         const cp = closestPointOnSegment(b.x, b.y, p.x1, p.y1, p.x2, p.y2);
         this.collideSolidCircle(b, cp.x, cp.y, p.r, 0.5);
       }
-      // solid bullseye target: bounce off it and flash for a big score
+      // solid bullseye target: bounces every ball, but only a ball that has
+      // just launched off a jump ramp triggers its flash and big score
       const hit = this.collideSolidCircle(b, jt.target.x, jt.target.y, jt.target.r, 0.68);
-      if (!rt || hit < 30) continue;
+      if (!rt || hit < 30 || !(b.jumpAir > 0)) continue;
       if (rt.flash <= 0.05) {
         rt.flash = 1;
+        b.jumpAir = 0;
         if (this.onJumpTargetHit) this.onJumpTargetHit(jt.i);
       } else {
         rt.flash = Math.max(rt.flash, 0.4);

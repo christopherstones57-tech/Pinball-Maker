@@ -45,6 +45,32 @@ export function jumpRampPath(b) {
   ];
 }
 
+// The two side rails of a jump ramp, sampled along the same tapered curve as
+// its artwork so the ball cannot roll through the sides of the ramp.
+export function jumpRampSidePaths(b) {
+  const { len, w } = jumpRampSize(b);
+  const half = w / 2;
+  const entryHalf = half * 0.9;
+  const waistHalf = half * 0.72;
+  const exitHalf = half * 0.86;
+  const top = [];
+  const bottom = [];
+  const samples = 8;
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const u = 1 - t;
+    const y =
+      u * u * u * entryHalf +
+      3 * u * u * t * waistHalf +
+      3 * u * t * t * waistHalf +
+      t * t * t * exitHalf;
+    const x = t * len;
+    top.push({ x, y: -y });
+    bottom.push({ x, y });
+  }
+  return { left: top, right: bottom };
+}
+
 export function jumpTargetSize(b) {
   const w = Math.max(64, Math.min(140, b.width ?? 96));
   return { w, h: w * JUMP_TARGET_ASPECT };
@@ -1175,6 +1201,14 @@ export function blockSegments(b) {
       const pts = localToWorld(b, path);
       for (let i = 0; i + 1 < pts.length; i++) {
         segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, e: b.bounce ?? 0.35 });
+      }
+    }
+  } else if (b.type === 'jumpRamp') {
+    const { left, right } = jumpRampSidePaths(b);
+    for (const path of [left, right]) {
+      const pts = localToWorld(b, path);
+      for (let i = 0; i + 1 < pts.length; i++) {
+        segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, e: 0.32 });
       }
     }
   } else if (b.type === 'rails' || b.type === 'loopL' || b.type === 'loopR') {

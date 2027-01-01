@@ -3171,6 +3171,7 @@ export class PlayScene extends Phaser.Scene {
       shape === 'wall' ||
       shape === 'guide' ||
       shape === 'ramp' ||
+      shape === 'jumpRamp' ||
       shape === 'rails' ||
       shape === 'loopL' ||
       shape === 'loopR'
