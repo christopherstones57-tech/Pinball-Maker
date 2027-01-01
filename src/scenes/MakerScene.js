@@ -1727,6 +1727,16 @@ export class MakerScene extends Phaser.Scene {
         wordWrap: { width: 120 }
       })
       .setOrigin(0, 0.5);
+    this.decalOutlineLabel = this.add
+      .text(0, 0, 'MAKE EDGES SOLID', {
+        fontFamily: SANS,
+        fontSize: '9px',
+        fontStyle: '800',
+        color: '#8fa2ff'
+      })
+      .setOrigin(0, 0.5);
+    // The panel background and labels go in first so the buttons sit on top.
+    this.decalPanel.add([this.decalPanelBg, this.decalPanelTitle, this.decalPanelHint, this.decalOutlineLabel]);
     const mk = (icon, onTap, hot = false) => {
       const c = makeChipButton(this, { icon, size: 28, hot, depth: 311, onTap });
       this.decalPanel.add(c.container);
@@ -1738,15 +1748,6 @@ export class MakerScene extends Phaser.Scene {
     this.decalBtnDelete = mk('trash-2', () => this.deleteDecal(), true);
     this.decalBtnDone = mk('check', () => this.closeDecalPanel(), true);
     this.decalBtnOutline = mk('scan', () => this.toggleDecalOutline());
-    this.decalOutlineLabel = this.add
-      .text(0, 0, 'MAKE EDGES SOLID', {
-        fontFamily: SANS,
-        fontSize: '9px',
-        fontStyle: '800',
-        color: '#8fa2ff'
-      })
-      .setOrigin(0, 0.5);
-    this.decalPanel.add([this.decalPanelBg, this.decalPanelTitle, this.decalPanelHint, this.decalOutlineLabel]);
     this.decalPanelVisible = false;
   }
 
