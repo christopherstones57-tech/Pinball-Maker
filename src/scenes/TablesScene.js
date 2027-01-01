@@ -17,6 +17,7 @@ import {
   clearDraft
 } from '../tableData.js';
 import { prepareTableShare, parseTableShare, SHARE_LIMITS } from '../tableShare.js';
+import { ExportWindow } from '../export/ExportWindow.js';
 
 const SANS = '-apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 
@@ -45,6 +46,7 @@ export class TablesScene extends Phaser.Scene {
     this.importOpen = false;
     this.importBusy = false;
     this.importInput = null;
+    this.exportWin = null;
   }
 
   create() {
@@ -109,6 +111,21 @@ export class TablesScene extends Phaser.Scene {
     this.importZone = this.add.zone(0, 0, 10, 28).setInteractive({ useHandCursor: true }).setDepth(22);
     this.importZone.on('pointerup', () => this.openImport());
 
+    // EXPORT AS WINDOWS GAME (.EXE) button
+    this.exportGfx = this.add.graphics().setDepth(20);
+    this.exportText = this.add
+      .text(0, 0, 'EXPORT AS WINDOWS GAME (.EXE)', {
+        fontFamily: SANS,
+        fontSize: '11px',
+        fontStyle: '900',
+        color: '#ffffff'
+      })
+      .setOrigin(0.5)
+      .setDepth(22)
+      .setShadow(0, 0, '#ff3fb4', 8, true, true);
+    this.exportZone = this.add.zone(0, 0, 10, 30).setInteractive({ useHandCursor: true }).setDepth(23);
+    this.exportZone.on('pointerup', () => this.openExport());
+
     this.buildRenameOverlay();
     this.buildShareOverlay();
     this.buildImportOverlay();
@@ -143,9 +160,17 @@ export class TablesScene extends Phaser.Scene {
       this.removeNameInput();
       this.removeShareInput();
       this.removeImportInput();
+      if (this.exportWin) {
+        this.exportWin.destroy();
+        this.exportWin = null;
+      }
     });
 
     this.onResize(this.scale.gameSize);
+    if (window.__pinballReopenExport) {
+      window.__pinballReopenExport = false;
+      this.openExport();
+    }
   }
 
   goBack() {
@@ -163,7 +188,7 @@ export class TablesScene extends Phaser.Scene {
     this.btnBack.setSize(44).setPos(34, 30);
     this.title.setPosition(w / 2, 28);
     this.countText.setPosition(w - 14, 30);
-    this.fullBanner.setPosition(w / 2, 110).setFontSize(w < 380 ? 10 : 11);
+    this.fullBanner.setPosition(w / 2, 132).setFontSize(w < 380 ? 10 : 11);
     this.layoutToolbar(w, h);
 
     this.refresh();
@@ -173,7 +198,7 @@ export class TablesScene extends Phaser.Scene {
   }
 
   layoutToolbar(w, h) {
-    const rowY = 76;
+    const rowY = 74;
     const bw = Math.min(112, Math.max(88, Math.round(w * 0.24)));
     const bh = 28;
     const bx = w - 12 - bw / 2;
@@ -200,6 +225,42 @@ export class TablesScene extends Phaser.Scene {
           : 'SHARE: TAP THE SHARE ICON ON A TABLE'
       );
     }
+
+    // Export button spans the row below the toolbar buttons
+    const ey = 108;
+    const eh = 30;
+    const ew = Math.min(360, w - 24);
+    const ex = w / 2;
+    this.exportZone.setPosition(ex, ey).setSize(ew, eh);
+    if (this.exportZone.input && this.exportZone.input.hitArea) this.exportZone.input.hitArea.setSize(ew, eh);
+    this.exportText.setPosition(ex, ey - 1).setFontSize(ew < 280 ? 9 : 11);
+    const eg = this.exportGfx;
+    eg.clear();
+    eg.fillStyle(0x03041a, 0.85);
+    eg.fillRoundedRect(ex - ew / 2, ey - eh / 2 + 3, ew, eh, 15);
+    eg.fillStyle(0x22114a, 0.97);
+    eg.fillRoundedRect(ex - ew / 2, ey - eh / 2, ew, eh, 15);
+    eg.lineStyle(2, 0xff3fb4, 0.95);
+    eg.strokeRoundedRect(ex - ew / 2, ey - eh / 2, ew, eh, 15);
+    eg.lineStyle(1, 0x2ee6ff, 0.55);
+    eg.strokeRoundedRect(ex - ew / 2 + 4, ey - eh / 2 + 4, ew - 8, eh - 8, 11);
+  }
+
+  openExport() {
+    if (this.exportWin) return;
+    haptic('tick');
+    this.exportWin = new ExportWindow(this, {
+      onClose: () => {
+        this.exportWin = null;
+      },
+      onPreview: (config) => {
+        if (this.exportWin) {
+          this.exportWin.destroy();
+          this.exportWin = null;
+        }
+        this.scene.start('PlayerMenu', { preview: true, config, returnTo: 'Tables' });
+      }
+    });
   }
 
   drawBackground(w, h) {
@@ -241,7 +302,7 @@ export class TablesScene extends Phaser.Scene {
     const w = this.lay.w;
     const h = this.lay.h;
     const full = this.list.length >= MAX_TABLES;
-    const top = full ? 124 : 100;
+    const top = full ? 146 : 128;
     const pad = 10;
     const cols = w >= 760 ? 4 : w >= 520 ? 3 : 2;
     const rows = Math.ceil(MAX_TABLES / cols);

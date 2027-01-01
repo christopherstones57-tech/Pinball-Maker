@@ -1,15 +1,25 @@
 # Pinball Maker — GameJolt publishing kit
 
 This folder prepares everything needed to list **Pinball Maker** on GameJolt
-and to ship it as a browser game and a Windows desktop `.exe`.
+and to ship it as a browser game and a Windows desktop `.exe`, including the
+new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 
 ## Contents
 
 - `README.md` — this guide
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
-- `browser/` — the web build to upload as a GameJolt "HTML5" build
-- `windows/` — the Windows build script and instructions for the `.exe`
+
+## What's new in 0.7.0
+
+Pinball Maker can now export finished tables as standalone Windows games: on
+the Tables screen tap **EXPORT AS WINDOWS GAME (.EXE)**, choose up to five
+tables, design a custom start screen (title, background, logo, menu music,
+menu colours, button style), set the game icon and window options, then press
+**BUILD EXE**. The result is one portable Windows 10/11 `.exe` with its own
+start screen, table selection, options, how-to-play, full gameplay (physics,
+multiball, nudge/tilt) and persistent per-table high scores — it runs offline
+and needs neither Pinball Maker nor an internet connection.
 
 ## 1. Browser build (HTML5)
 
@@ -18,7 +28,7 @@ repository root minus build-only folders.
 
 1. Download `Pinball-Maker-HTML5.zip` from the GitHub release (or the `dist`
    branch). Its root has `index.html` plus `assets/`, `src/`, `styles/`,
-   `vendor/` and `game.json`.
+   `vendor/`, `player/` and `game.json`.
 2. In GameJolt, open your game -> **Packages** -> your package ->
    **New Release** -> **Upload Browser Build** -> choose the zip.
 3. Upload `Pinball-Maker-Windows.exe` under **Upload Downloadable Build** in
@@ -29,28 +39,21 @@ Direct download links (from the `dist` branch, served with CORS):
 
 - `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/dist/Pinball-Maker-HTML5.zip`
 - `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/dist/Pinball-Maker-Windows.exe`
+- `https://raw.githubusercontent.com/christopherstones57-tech/Pinball-Maker/dist/Pinball-Player-Host.exe` (Windows exporter runtime, fetched automatically by BUILD EXE)
 
 ## 2. Windows `.exe`
 
-A Windows build is produced by GitHub Actions from the `desktop` workflow in
-this repo (Electron wrapper loading the same `index.html`):
+The Windows desktop build is produced by GitHub Actions in
+`.github/workflows/windows-exe.yml` (Tauri 2 + WebView2 loading the same app):
 
-- Push the repository to GitHub.
-- Actions -> **Build Windows EXE** -> Run workflow (or push a tag `v*`).
-- When the run finishes, download the `PinballMaker-Windows` artifact, unzip
-  it, and upload the whole folder (or the `.zip`) as a **Windows** build on
-  GameJolt.
+- Push to `main` (or Actions -> **Release builds…** -> Run workflow).
+- When the run finishes, download the `Pinball-Maker-Windows` artifact, or grab
+  `Pinball-Maker-Windows.exe` from the `dist` branch / GitHub release, and
+  upload it as a **Windows** build on GameJolt.
 
-The `.exe` can also be built locally on any Windows machine with Node.js
-installed:
-
-```powershell
-cd desktop
-npm install
-npm run dist
-```
-
-The installer and portable exe appear in `desktop/dist/`.
+The same workflow builds the exported-game host (`Pinball-Player-Host.exe`) and
+runs the two-table exporter test (build, launch, start screen, table loading,
+physics, tilt, high scores and persistence across relaunch).
 
 ## 3. Artwork
 

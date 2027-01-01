@@ -38,7 +38,8 @@ export class LeaderboardScene extends Phaser.Scene {
     super('Leaderboard');
   }
 
-  init() {
+  init(data) {
+    this.returnTo = (data && data.returnTo) || 'Play';
     this.tableId = getActiveTableId();
     this.tableName = String(getActiveTableName() || 'MY TABLE').toUpperCase();
     this.entries = [];
@@ -106,7 +107,7 @@ export class LeaderboardScene extends Phaser.Scene {
   goBack() {
     playSfx('tap');
     haptic('tick');
-    this.scene.start('Play');
+    this.scene.start(this.returnTo || 'Play');
   }
 
   refresh() {

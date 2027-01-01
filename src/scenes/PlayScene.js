@@ -2,6 +2,7 @@
 // the plunger, the score HUD, and the game-over screen with restart.
 
 import { TABLE, TABLE_ANGLE, LANE_GATE } from '../table.js';
+import { isPlayerMode, getPlayerConfig } from '../playerBridge.js';
 import { PinballSim } from '../physics.js';
 import { computeLayout, COARSE, setOrientation } from '../layout.js';
 import {
@@ -66,6 +67,15 @@ const SPEED_LABELS = { 1: 'SLOW', 2: 'STEADY', 3: 'NORMAL', 4: 'FAST', 5: 'VERY 
 const SPEED_SCALES = { 1: 0.5, 2: 0.75, 3: 1, 4: 1.5, 5: 2 };
 const ADD = Phaser.BlendModes.ADD;
 
+// The small brand line on the table's start screen: Pinball Maker in the
+// editor, the exported game's own title in a standalone game.
+function startBrandText() {
+  if (!isPlayerMode()) return 'PINBALL MAKER';
+  const cfg = getPlayerConfig();
+  const t = cfg && cfg.title ? String(cfg.title).toUpperCase() : 'PINBALL';
+  return t.length > 26 ? t.slice(0, 25) + '…' : t;
+}
+
 function loadPlayersPref() {
   try {
     return window.localStorage.getItem(PLAYERS_KEY) === '2' ? 2 : 1;
@@ -115,6 +125,12 @@ export class PlayScene extends Phaser.Scene {
     this.joyHeld = { left: false, right: false, plunge: false };
     this.joyPointer = null;
     this.padPrev = { a: false, y: false };
+    this.playerMode = isPlayerMode();
+    this.tiltMeter = 0;
+    this.tiltWarned = false;
+    this.tilted = false;
+    this.tiltFlash = 0;
+    this.nudgeFlip = 1;
     this.tiltOffset = 0;
     this.tiltVel = 0;
     this.tiltCooldown = 0;
@@ -172,7 +188,7 @@ export class PlayScene extends Phaser.Scene {
     makeUiTextures(this);
     registerIcons(
       this,
-      ['arrow-up', 'rotate-ccw', 'rotate-cw', 'pencil-ruler', 'circle-dot', 'x', 'volume-2', 'volume-x', 'trophy', 'chevron-up', 'chevron-down'],
+      ['arrow-up', 'rotate-ccw', 'rotate-cw', 'pencil-ruler', 'circle-dot', 'x', 'volume-2', 'volume-x', 'trophy', 'chevron-up', 'chevron-down', 'house'],
       96,
       '#ffffff'
     );
@@ -198,11 +214,13 @@ export class PlayScene extends Phaser.Scene {
     this.buildTable();
     this.hud = new Hud(this);
     this.hud.setTheme(this.theme);
+    if (this.playerMode) this.hud.makerIcon.setTexture('icon-house');
     this.hud.onMaker = () => this.openMaker();
     this.hud.onRotate = () => this.toggleOrientation();
     this.hud.onBall = () => this.openBallPicker();
     this.hud.onAudio = () => this.openAudioPanel();
     this.buildControls();
+    this.buildTiltUi();
     this.buildOverlays();
     this.buildBallPicker();
     this.buildStartScreen();
@@ -490,6 +508,109 @@ export class PlayScene extends Phaser.Scene {
 
   setBtn(action, down) {
     this.btnHeld[action] = down;
+  }
+
+  // ---------- tilt / nudge UI ----------
+
+  buildTiltUi() {
+    this.tiltGfx = this.add.graphics().setDepth(310);
+    this.tiltLabel = this.add
+      .text(0, 0, 'TILT', { fontFamily: SANS, fontSize: '9px', fontStyle: '900', color: '#8fa2ff' })
+      .setOrigin(0.5)
+      .setDepth(311)
+      .setVisible(false);
+    this.nudgeLabels = [];
+    for (const side of [-1, 1]) {
+      const text = this.add
+        .text(0, 0, side < 0 ? '◀ NUDGE' : 'NUDGE ▶', {
+          fontFamily: SANS,
+          fontSize: '10px',
+          fontStyle: '900',
+          color: '#dfe4ff'
+        })
+        .setOrigin(0.5)
+        .setDepth(311)
+        .setVisible(false);
+      const zone = this.add.zone(0, 0, 10, 10).setInteractive({ useHandCursor: true }).setDepth(312);
+      zone.on('pointerdown', () => {
+        unlockAudio();
+        this.nudgeTable(side);
+      });
+      this.nudgeLabels.push({ side, text, zone });
+    }
+    this.tiltRect = null;
+    this.tiltLabelPos = { x: 0, y: 0 };
+    this.nudgeRects = null;
+  }
+
+  layoutTiltUi(lay) {
+    if (!this.tiltGfx || !lay || !lay.area) return;
+    const area = lay.area;
+    const mw = Math.max(76, Math.min(150, Math.round(area.w * 0.34)));
+    const barH = Math.max(7, Math.min(11, Math.round(area.h * 0.025)));
+    this.tiltRect = { x: Math.round(area.x + (area.w - mw) / 2), y: Math.round(area.y + 8), w: mw, h: barH };
+    this.tiltLabelPos = { x: area.x + area.w / 2, y: area.y + 8 + barH + 13 };
+    const bw = Math.max(72, Math.min(112, Math.round(area.w * 0.24)));
+    const bh = Math.max(22, Math.min(32, Math.round(area.h * 0.065)));
+    const by = area.y + area.h - bh / 2 - 10;
+    const leftX = area.x + 10 + bw / 2;
+    const rightX = area.x + area.w - 10 - bw / 2;
+    this.nudgeRects = [
+      { x: leftX - bw / 2, y: by - bh / 2, w: bw, h: bh },
+      { x: rightX - bw / 2, y: by - bh / 2, w: bw, h: bh }
+    ];
+    this.nudgeLabels.forEach((n, i) => {
+      const r = this.nudgeRects[i];
+      n.text.setPosition(r.x + r.w / 2, r.y + r.h / 2 - 1).setFontSize(Math.max(8, Math.min(11, Math.round(bh * 0.38))));
+      n.zone.setPosition(r.x + r.w / 2, r.y + r.h / 2).setSize(r.w, r.h);
+      if (n.zone.input && n.zone.input.hitArea) n.zone.input.hitArea.setSize(r.w, r.h);
+    });
+  }
+
+  drawTiltUi(time) {
+    const g = this.tiltGfx;
+    if (!g) return;
+    g.clear();
+    const show = this.state === 'play' && !this.userPaused && this.tiltRect && this.nudgeRects;
+    for (const n of this.nudgeLabels) {
+      n.text.setVisible(!!show);
+      if (n.zone.input) n.zone.input.enabled = !!show && !this.tilted;
+    }
+    this.tiltLabel.setVisible(!!show);
+    if (!show) return;
+    const r = this.tiltRect;
+    const pct = Math.max(0, Math.min(1, this.tiltMeter));
+    const warn = pct >= 0.62;
+    const pulse = 0.5 + 0.5 * Math.sin(time / 90);
+    const col = this.tilted ? 0xff3fb4 : warn ? 0xffb31f : 0x2ee6ff;
+    g.fillStyle(0x02030e, 0.78);
+    g.fillRoundedRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 8);
+    g.fillStyle(0x141a44, 0.95);
+    g.fillRoundedRect(r.x, r.y, r.w, r.h, Math.max(2, r.h / 2));
+    if (pct > 0.01) {
+      g.fillStyle(col, this.tilted ? 0.82 + 0.18 * pulse : 0.95);
+      g.fillRoundedRect(r.x, r.y, Math.max(r.h, r.w * pct), r.h, Math.max(2, r.h / 2));
+    }
+    g.fillStyle(0xffffff, 0.45);
+    g.fillRect(r.x + r.w * 0.66 - 1, r.y, 2, r.h);
+    g.lineStyle(1.5, col, 0.9);
+    g.strokeRoundedRect(r.x, r.y, r.w, r.h, Math.max(2, r.h / 2));
+    this.tiltLabel
+      .setPosition(this.tiltLabelPos.x, this.tiltLabelPos.y)
+      .setText(this.tilted ? 'TILTED · FLIPPERS OFF' : warn ? 'TILT WARNING' : 'TILT')
+      .setColor(this.tilted ? '#ff3fb4' : warn ? '#ffb31f' : '#8fa2ff');
+
+    for (let i = 0; i < 2; i++) {
+      const nr = this.nudgeRects[i];
+      const active = !this.tilted;
+      g.fillStyle(0x02030e, 0.75);
+      g.fillRoundedRect(nr.x, nr.y + 2, nr.w, nr.h, nr.h / 2);
+      g.fillStyle(0x0d1238, active ? 0.9 : 0.5);
+      g.fillRoundedRect(nr.x, nr.y, nr.w, nr.h, nr.h / 2);
+      g.lineStyle(1.5, active ? 0x9a6bff : 0x555a88, active ? 0.95 : 0.5);
+      g.strokeRoundedRect(nr.x, nr.y, nr.w, nr.h, nr.h / 2);
+      this.nudgeLabels[i].text.setAlpha(active ? 1 : 0.45);
+    }
   }
 
   buildOverlays() {
@@ -1120,7 +1241,7 @@ export class PlayScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setResolution(2);
 
-    this.startBrand = mkText(13, '#8fa2ff').setText('PINBALL MAKER');
+    this.startBrand = mkText(13, '#8fa2ff').setText(startBrandText());
     this.startName = mkText(34, '#ffffff', '900').setShadow(0, 0, '#ff3fb4', 16, true, true);
 
     this.startBallLabel = mkText(9, '#8fa2ff').setText('BALL').setOrigin(0, 0.5);
@@ -1271,7 +1392,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.state !== 'attract' || this.pickerOpen || this.audioPanelOpen) return;
     playSfx('tap');
     haptic('tick');
-    this.scene.start('Leaderboard');
+    this.scene.start('Leaderboard', { returnTo: 'Play' });
   }
 
   refreshStartScreen() {
@@ -1487,6 +1608,7 @@ export class PlayScene extends Phaser.Scene {
     this.jackpotCombo = 0;
     this.jackpotTimer = 0;
     this.jackpotCooldown = 0;
+    this.resetTilt();
     this.resetMultiballState();
     if (this.sparkGfx) this.sparkGfx.clear();
     if (this.lightShowGfx) this.lightShowGfx.clear();
@@ -1514,6 +1636,7 @@ export class PlayScene extends Phaser.Scene {
     this.padPrev = { a: true, y: true };
     this.prevFlip = { L: false, R: false };
     this.sfxTimes.clear();
+    this.resetTilt();
     this.resetMultiballState();
     this.releaseJoystick();
     if (this.hud) this.hud.resetFeatures();
@@ -1743,6 +1866,8 @@ export class PlayScene extends Phaser.Scene {
     this.keyM = this.input.keyboard.addKey('M');
     this.keyT = this.input.keyboard.addKey('T');
     this.keyB = this.input.keyboard.addKey('B');
+    this.keyN = this.input.keyboard.addKey('N');
+    this.keyShift = this.input.keyboard.addKey('SHIFT');
     this.input.keyboard.addCapture('SPACE,UP,DOWN,LEFT,RIGHT');
   }
 
@@ -1766,6 +1891,7 @@ export class PlayScene extends Phaser.Scene {
     this.updateCamera(0);
 
     this.layoutControls(lay);
+    this.layoutTiltUi(lay);
     this.layoutOverlays(lay);
     if (this.pickerOpen) this.layoutBallPicker();
     if (this.audioPanelOpen) this.layoutAudioPanel();
@@ -2214,23 +2340,46 @@ export class PlayScene extends Phaser.Scene {
     }
 
     if (this.tiltCooldown > 0) this.tiltCooldown = Math.max(0, this.tiltCooldown - dt);
+    if (this.tiltFlash > 0) this.tiltFlash = Math.max(0, this.tiltFlash - dt * 1.8);
+    if (!this.tilted && this.tiltMeter > 0) {
+      this.tiltMeter = Math.max(0, this.tiltMeter - dt * 0.16);
+      if (this.tiltMeter < 0.62) this.tiltWarned = false;
+    }
+    if (this.tilted && this.tiltMeter > 0) {
+      // keep the meter full while tilted so the bar reads as maxed out
+      this.tiltMeter = 1;
+    }
+
+    // Nudge: N (alternating sides) or Shift + Left/Right; touch buttons and
+    // gamepad Y go through nudgeTable too.
+    if (!this.tilted) {
+      if (Phaser.Input.Keyboard.JustDown(this.keyN)) this.nudgeTable(0);
+      if (this.keyShift.isDown && Phaser.Input.Keyboard.JustDown(this.cursors.left)) this.nudgeTable(-1);
+      if (this.keyShift.isDown && Phaser.Input.Keyboard.JustDown(this.cursors.right)) this.nudgeTable(1);
+    }
+    const shiftHeld = this.keyShift.isDown;
 
     // Gamepad: left trigger flips left, right trigger flips right, A launches
-    // the ball, Y tilts the table.
+    // the ball, Y nudges the table.
     const ballInLane = this.sim.balls.some((b) => b.active && b.inLane);
     const pad = this.readGamepad();
-    if (pad.a && !this.padPrev.a && ballInLane) {
+    if (pad.a && !this.padPrev.a && ballInLane && !this.tilted) {
       this.sim.plunger = Math.max(this.sim.plunger, 0.92);
       haptic('tick');
     }
-    if (pad.y && !this.padPrev.y) this.tiltTable();
+    if (pad.y && !this.padPrev.y) this.nudgeTable(0);
     this.padPrev.a = pad.a;
     this.padPrev.y = pad.y;
 
     // One set of intentions: keys, side buttons, gamepad and the joystick.
-    const left = this.cursors.left.isDown || this.keyA.isDown || this.btnHeld.left || this.joyHeld.left || pad.lt;
-    const right = this.cursors.right.isDown || this.keyD.isDown || this.btnHeld.right || this.joyHeld.right || pad.rt;
-    const plunge = this.cursors.space.isDown || this.btnHeld.plunge || this.joyHeld.plunge;
+    // A tilt cuts both flippers and the plunger off until the ball drains.
+    const left =
+      !this.tilted &&
+      ((!shiftHeld && this.cursors.left.isDown) || this.keyA.isDown || this.btnHeld.left || this.joyHeld.left || pad.lt);
+    const right =
+      !this.tilted &&
+      ((!shiftHeld && this.cursors.right.isDown) || this.keyD.isDown || this.btnHeld.right || this.joyHeld.right || pad.rt);
+    const plunge = !this.tilted && (this.cursors.space.isDown || this.btnHeld.plunge || this.joyHeld.plunge);
 
     if (left && !this.prevFlip.L) playSfx('flipper');
     if (right && !this.prevFlip.R) playSfx('flipper');
@@ -2278,13 +2427,71 @@ export class PlayScene extends Phaser.Scene {
   }
 
   tiltTable() {
+    this.nudgeTable(0);
+  }
+
+  // One nudge: a sideways kick, a table jolt, and a step up the tilt meter.
+  // Two nudges inside the meter's drain window flash TILT WARNING; a third
+  // before it drains triggers TILT and cuts off the flippers and plunger for
+  // the rest of the ball.
+  nudgeTable(side = 0) {
+    if (this.state !== 'play' || this.userPaused || this.tilted) return;
     if (this.tiltCooldown > 0) return;
-    this.tiltCooldown = 0.35;
-    const side = Math.random() < 0.5 ? -1 : 1;
-    this.sim.nudge(side);
-    this.tiltVel += side * 0.8;
+    this.tiltCooldown = 0.22;
+    const dir = side === 0 ? (this.nudgeFlip = -(this.nudgeFlip || 1)) : side < 0 ? -1 : 1;
+    this.sim.nudge(dir);
+    this.tiltVel += dir * 0.8;
     this.addShake(2.4, 0.22);
     haptic('impact');
+    playSynth({ pitch: 190, wave: 'triangle', decay: 0.07, sweep: 60, noise: 0.08 }, 0.55);
+    this.tiltMeter = Math.min(1, this.tiltMeter + 0.34);
+    if (this.tiltMeter >= 0.999) {
+      this.triggerTilt();
+    } else if (this.tiltMeter >= 0.66 && !this.tiltWarned) {
+      this.tiltWarned = true;
+      this.tiltFlash = 1;
+      this.showBanner('TILT WARNING');
+      playSynth({ pitch: 880, wave: 'square', decay: 0.16, sweep: 220, noise: 0.02 }, 0.7);
+      haptic('bumper');
+    }
+  }
+
+  triggerTilt() {
+    this.tilted = true;
+    this.tiltMeter = 1;
+    this.tiltFlash = 1;
+    this.showBanner('TILT');
+    playSynth({ pitch: 150, wave: 'sawtooth', decay: 0.5, sweep: -70, noise: 0.22 }, 0.95);
+    try {
+      setTimeout(() => {
+        if (this.scene && this.scene.isActive && this.scene.isActive()) {
+          playSynth({ pitch: 112, wave: 'square', decay: 0.42, sweep: -40, noise: 0.25 }, 0.9);
+        }
+      }, 170);
+    } catch (e) {
+      // ignore
+    }
+    haptic('drain');
+    this.btnHeld.left = false;
+    this.btnHeld.right = false;
+    this.btnHeld.plunge = false;
+    if (this.joyHeld) this.releaseJoystick();
+    this.prevFlip = { L: false, R: false };
+    if (this.sim) {
+      this.sim.setFlipper('L', false);
+      this.sim.setFlipper('R', false);
+      this.sim.plungerHeld = false;
+    }
+    this.addShake(3.6, 0.3);
+    playSfx('drain');
+  }
+
+  resetTilt() {
+    this.tiltMeter = 0;
+    this.tiltWarned = false;
+    this.tilted = false;
+    this.tiltCooldown = 0;
+    this.tiltFlash = 0;
   }
 
   // ---------- presentation effects ----------
@@ -2751,6 +2958,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.drawLightShow(dt);
     this.updateSparks(dt);
+    this.drawTiltUi(time);
   }
 
   // ---------- multiball ----------
@@ -3003,6 +3211,7 @@ export class PlayScene extends Phaser.Scene {
     this.time.delayedCall(520, () => {
       if (this.state !== 'play') return;
       this.resetMultiballState();
+      this.resetTilt();
       this.sim.resetBall();
       this.launchedOnce = false;
       this.refreshHud();
@@ -3129,6 +3338,11 @@ export class PlayScene extends Phaser.Scene {
     this.btnHeld.right = false;
     this.btnHeld.plunge = false;
     this.sim.plungerHeld = false;
+    if (this.playerMode) {
+      // Standalone game: the HUD's home chip returns to the custom start menu.
+      this.scene.start('PlayerMenu');
+      return;
+    }
     this.scene.start('Maker');
   }
 }

@@ -9,7 +9,73 @@ permissions:
   contents: write
 
 jobs:
+  player-host:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check JavaScript syntax
+        run: node scripts/check-syntax.mjs
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/player-host -> target
+
+      - name: Generate the Windows player host icons
+        run: node scripts/make-host-icons.mjs
+
+      - name: Build the Windows player host
+        run: cargo build --release --manifest-path desktop/player-host/Cargo.toml
+
+      - name: Collect the player host
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $exe = 'desktop/player-host/target/release/pinball-player-host.exe'
+          if (-not (Test-Path $exe)) { throw 'cargo did not produce the player host exe' }
+          Copy-Item $exe out/Pinball-Player-Host.exe
+          Write-Host "Size: $((Get-Item out/Pinball-Player-Host.exe).Length) bytes"
+
+      - name: Build, launch and test a two-table exported Windows game
+        run: node scripts/test-export.mjs out/Pinball-Player-Host.exe
+
+      - name: Collect the exported test game and selftest report
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path out)) { New-Item -ItemType Directory -Path out | Out-Null }
+          if (Test-Path "$env:LOCALAPPDATA\PinballGames") {
+            Get-ChildItem "$env:LOCALAPPDATA\PinballGames" -Filter selftest-result.json -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName out/selftest-result.json -Force }
+            Get-ChildItem "$env:LOCALAPPDATA\PinballGames" -Filter player.log -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName out/player.log -Force }
+          }
+          if (Test-Path out/selftest-result.json) { Get-Content out/selftest-result.json }
+
+      - name: Upload the player host artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pinball-Player-Host
+          path: out/Pinball-Player-Host.exe
+          if-no-files-found: error
+
+      - name: Upload the exported test game artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pinball-Exported-TestGame
+          path: |
+            out/Pinball-Test-Game.exe
+            out/selftest-result.json
+            out/player.log
+          if-no-files-found: warn
+
   build-windows:
+    needs: player-host
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +103,7 @@ jobs:
           Copy-Item styles desktop/app/styles -Recurse -Force
           Copy-Item vendor desktop/app/vendor -Recurse -Force
           Copy-Item assets desktop/app/assets -Recurse -Force
+          Copy-Item player desktop/app/player -Recurse -Force
 
       - name: Install the Tauri CLI
         working-directory: desktop
@@ -62,11 +129,17 @@ jobs:
           Copy-Item $exe.FullName out/Pinball-Maker-Windows.exe
           Write-Host "Size: $((Get-Item out/Pinball-Maker-Windows.exe).Length) bytes"
 
+      - name: Download the Windows player host
+        uses: actions/download-artifact@v4
+        with:
+          name: Pinball-Player-Host
+          path: out
+
       - name: Build the browser (HTML5) zip
         shell: pwsh
         run: |
           if (-not (Test-Path out)) { New-Item -ItemType Directory -Path out | Out-Null }
-          Compress-Archive -Path index.html,game.json,src,styles,vendor,assets -DestinationPath out/Pinball-Maker-HTML5.zip -Force
+          Compress-Archive -Path index.html,game.json,src,styles,vendor,assets,player -DestinationPath out/Pinball-Maker-HTML5.zip -Force
           Write-Host "Size: $((Get-Item out/Pinball-Maker-HTML5.zip).Length) bytes"
 
       - name: Upload the exe artifact
@@ -91,8 +164,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           exe_blob=$(git hash-object -w out/Pinball-Maker-Windows.exe)
           zip_blob=$(git hash-object -w out/Pinball-Maker-HTML5.zip)
-          tree=$(printf '100644 blob %s\tPinball-Maker-HTML5.zip\n100644 blob %s\tPinball-Maker-Windows.exe\n' "$zip_blob" "$exe_blob" | git mktree)
-          commit=$(printf 'Windows desktop and HTML5 browser builds\n' | git commit-tree "$tree")
+          host_blob=$(git hash-object -w out/Pinball-Player-Host.exe)
+          tree=$(printf '100644 blob %s\tPinball-Maker-HTML5.zip\n100644 blob %s\tPinball-Maker-Windows.exe\n100644 blob %s\tPinball-Player-Host.exe\n' "$zip_blob" "$exe_blob" "$host_blob" | git mktree)
+          commit=$(printf 'Windows desktop, HTML5 browser and exported-game host builds\n' | git commit-tree "$tree")
           git push --force origin "${commit}:refs/heads/dist"
 
       - name: Publish the GitHub release
@@ -104,9 +178,9 @@ jobs:
           version=$(node --input-type=module -e "import fs from 'node:fs'; console.log(JSON.parse(fs.readFileSync('game.json', 'utf8')).version)")
           tag="v${version}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip --clobber
+            gh release upload "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip out/Pinball-Player-Host.exe --clobber
           else
-            gh release create "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip --target "$GITHUB_SHA" --title "Pinball Maker ${tag}" --notes "Pinball Maker ${version}: a neon HD pinball game and table builder — full built-in block library (bumpers, slingshots, drop targets, spinners, rollovers, ramps, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks, walls, lights), magnet crane, big/mini/star drop targets, missions with jackpot, fifteen synthesized music tracks from happy hardcore to thrash metal, custom block creator, up to 5 saved tables, horizontal or vertical play, joystick, keyboard and gamepad controls, dynamic zooming ball-following camera, animated start screen, selectable pinballs, table angle selector, game speed selector from 1 (slow) to 5 (very fast), 3D-styled table and features, 256-colour palette picker for every block and table colours (flippers, plunger, table outline and dot-matrix scoreboard), anti-stick flipper physics (including a stuck-ball failsafe), two built-in table backdrops (Stonkies Pinball and Neon Pinball) plus a reusable library for imported background pictures, imported picture layers on table backgrounds, left-side Maker palette and panels, Maker zoom from 100% to 500% with pinch, mouse wheel, slider, buttons and drag-to-pan for accurate placement, multiball triggered by lit drop-target banks or rapid bumper combos with ball-to-ball collisions, double scoring while multiple balls are live and a live-ball scoreboard indicator, synthesized sound effects with per-block sound editor, animated pixel LED scoreboard, neon bloom and light shows with sparks and screen shake, one-way plunger lane gate, anti-tunnel ball physics, transparent empty-table PNG template export, and empty new tables, table sharing and importing as compact codes or JSON files, spinner hits from any contact with faster edge spins for more points, per-table top-ten high-score leaderboards with three-letter initials entry and a full-screen pixel-art leaderboard, imported WAV/MP3/OGG/MP4 music track support, and animated GIF imported pictures that keep moving in the Maker and in play. Windows desktop app and HTML5 browser build."
+            gh release create "$tag" out/Pinball-Maker-Windows.exe out/Pinball-Maker-HTML5.zip out/Pinball-Player-Host.exe --target "$GITHUB_SHA" --title "Pinball Maker ${tag}" --notes "Pinball Maker ${version}: NEW EXPORT AS WINDOWS GAME (.EXE) — pick up to five tables, customise a start screen (title, background, logo, menu colours, button style, menu music), set window options and build a single portable Windows 10/11 executable with its own icon, table select screen, full physics, nudge/tilt, and persistent per-table high scores. Also includes the neon HD pinball game and table builder: full built-in block library (bumpers, slingshots, drop targets, spinners, rollovers, ramps, loop-the-loop rails, uphill left and right loop ramps, left and right loop blocks, walls, lights), magnet crane, big/mini/star drop targets, missions with jackpot, fifteen synthesized music tracks from happy hardcore to thrash metal, custom block creator, up to 5 saved tables, horizontal or vertical play, joystick, keyboard and gamepad controls, dynamic zooming ball-following camera, animated start screen, selectable pinballs, table angle selector, game speed selector from 1 (slow) to 5 (very fast), 3D-styled table and features, 256-colour palette picker for every block and table colours (flippers, plunger, table outline and dot-matrix scoreboard), anti-stick flipper physics (including a stuck-ball failsafe), two built-in table backdrops (Stonkies Pinball and Neon Pinball) plus a reusable library for imported background pictures, imported picture layers on table backgrounds, left-side Maker palette and panels, Maker zoom from 100% to 500% with pinch, mouse wheel, slider, buttons and drag-to-pan for accurate placement, multiball triggered by lit drop-target banks or rapid bumper combos with ball-to-ball collisions, double scoring while multiple balls are live and a live-ball scoreboard indicator, synthesized sound effects with per-block sound editor, animated pixel LED scoreboard, neon bloom and light shows with sparks and screen shake, one-way plunger lane gate, anti-tunnel ball physics, transparent empty-table PNG template export, table sharing and importing as compact codes or JSON files, spinner hits from any contact with faster edge spins for more points, per-table top-ten high-score leaderboards with three-letter initials entry, nudge/tilt warnings and TILT with a playfield tilt meter, and empty new tables." --generate-notes
           fi
 
   artwork:

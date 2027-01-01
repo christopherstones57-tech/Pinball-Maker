@@ -5,6 +5,7 @@ import { PlayScene } from './scenes/PlayScene.js';
 import { MakerScene } from './scenes/MakerScene.js';
 import { TablesScene } from './scenes/TablesScene.js';
 import { LeaderboardScene } from './scenes/LeaderboardScene.js';
+import { PlayerMenuScene } from '../player/PlayerMenuScene.js';
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new Phaser.Game({
@@ -38,5 +39,6 @@ window.game = new Phaser.Game({
     activePointers: 3
   },
 
-  scene: [PlayScene, MakerScene, TablesScene, LeaderboardScene]
+  // PlayerMenuScene is only started for the exporter's start-screen preview.
+  scene: [PlayScene, MakerScene, TablesScene, LeaderboardScene, PlayerMenuScene]
 });

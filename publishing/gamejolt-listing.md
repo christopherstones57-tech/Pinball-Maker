@@ -4,10 +4,12 @@
 Pinball Maker
 
 ## Short description / tagline
-Build neon HD pinball tables and play them — full block library, custom blocks, ramps, rails and loops, five table slots.
+Build neon HD pinball tables, play them, and export your own standalone Windows pinball games (.exe) with custom start screens, up to five tables each and saved high scores.
 
 ## Full description
-Pinball Maker is a neon-lit HD pinball game and table builder in one.
+Pinball Maker is a neon-lit HD pinball game, table builder and Windows game exporter in one.
+
+**Export your own Windows pinball game (.exe)** — on the Tables screen tap **EXPORT AS WINDOWS GAME (.EXE)**. In the export settings window set the game title, developer, version, executable filename and game icon; tick any 1 to 5 tables and give each a short description; design the game's custom start screen with its own background (built-in or your own picture), logo, menu music, menu colours and button style, preview it live, then choose fullscreen or windowed play, resolution and VSync and press **BUILD EXE**. The exporter packages everything into one portable Windows 10/11 executable with its own icon: a custom start screen (PLAY GAME, SELECT TABLE, OPTIONS, HIGH SCORES, HOW TO PLAY, EXIT GAME), a table selection screen with previews and high scores, the full pinball gameplay, options, how-to-play, and per-table high scores with player initials saved locally on the PC. It runs offline, needs neither Pinball Maker nor an internet connection, and can be copied to another Windows PC and double-clicked to play.
 
 **Play** a full-featured pinball table: launch the ball with the plunger, work the glowing flippers, and rack up points off flashing bumpers, slingshots, drop targets, spinners, rollover lanes and rails with loops. Complete a lit drop-target bank or land a rapid bumper combo to launch a two-extra-ball multiball with a callout and fanfare: the live balls bounce off each other, scoring doubles while more than one ball is in play, and the ball is only lost when the last one drains. Each table opens with an animated attract-mode start screen showing its name, high score, chosen ball and table angle. Every table is two screens high with a camera that follows the ball (looking slightly ahead of it) as it travels the playfield. You get three balls, an animated pixel LED scoreboard with rolling digits and live feature lights, pause, and a Game Over screen with an instant Restart. Play vertically or rotate the table for horizontal play, with the built-in joystick, on-screen buttons, keyboard controls and gamepad support (LT / RT flippers, A launch, Y tilt).
 
@@ -34,7 +36,10 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Restart: `R` or `Space` on Game Over
 
 **Features**
+- Export any 1–5 selected tables as a standalone, portable Windows 10/11 game (.exe) with its own icon, custom start screen, table select screen, options, how-to-play and saved high scores
+- Custom start screen designer: game title, background image, logo, menu colours, button appearance and menu music, with live preview
 - Full physics pinball with flippers, bumpers, slingshots, drop targets, spinners and drain (a resting or held flipper nudges a ball off so it never balances on top)
+- Nudge and tilt system: N or Shift+Left/Right, gamepad Y, and on-screen NUDGE buttons; a playfield tilt meter fills as you nudge and drains over time, two quick nudges flash TILT WARNING, and a third triggers TILT and cuts off flippers and plunger for the rest of the ball
 - Multiball triggered by completing a lit drop-target bank or a rapid bumper combo: two extra balls launch into play, balls bounce off each other, scoring doubles while multiple balls are live, and the ball continues until the last one drains
 - Game speed selector from 1 (slow) to 5 (very fast) on the start screen
 - Fifteen original synthesized music tracks, from happy hardcore to thrash metal, selectable in the audio panel, plus an imported WAV / MP3 / OGG / MP4 audio track option
@@ -73,5 +78,5 @@ pinball, table builder, arcade, physics, neon, maker, creative, 2D, game, game m
 Arcade / Game Maker
 
 ## Controls
-- Play: Left / Right arrows, A / D, on-screen buttons or joystick for flippers; Space or joystick up for the plunger; controller LT / RT for flippers, A launches the ball, Y tilts the table; T rotates the table; P pause; R restart
+- Play: Left / Right arrows, A / D, on-screen buttons or joystick for flippers; Space or joystick up for the plunger; N or Shift+Left/Right or the on-screen NUDGE buttons to nudge, with tilt warnings and TILT; controller LT / RT for flippers, A launches the ball, Y nudges the table; T rotates the table; P pause; R restart
 - Maker: M opens the Table Maker; L opens the Tables screen; tap palette blocks and tap the table to place, drag to move, tap a piece or imported picture for settings, use the zoom dock, pinch or mouse wheel to zoom from 100% to 500%, drag empty table space to pan when zoomed in, press +/− or 0 to zoom or fit, press Delete or Backspace to remove the selected block or highlighted imported picture, use the top bar for undo, grid snap, background photo, PNG template export, save, tables and play

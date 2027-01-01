@@ -333,6 +333,7 @@ function migrateLegacy() {
 }
 
 function loadStore() {
+  if (externalStore) return externalStore;
   if (cache) return cache;
   cache = readStore() || migrateLegacy();
   return cache;
@@ -341,6 +342,10 @@ function loadStore() {
 // Writes the table list, then each table's photo under its own key. Returns
 // { ok, bgSaved } so callers can tell a full storage apart from a big photo.
 function persist(store) {
+  if (externalStore) {
+    cache = externalStore;
+    return { ok: true, bgSaved: true };
+  }
   const slim = {
     activeId: store.activeId,
     tables: store.tables.map((t) => {
@@ -383,6 +388,41 @@ function persist(store) {
 }
 
 // --- public api ------------------------------------------------------------
+
+// Exported standalone games bring their tables with them instead of reading
+// Pinball Maker's saved tables. The external store uses the same shape as the
+// local one, so every reader below (active layout, active name, leaderboards)
+// keeps working unchanged.
+let externalStore = null;
+let scoreAdapter = null;
+
+export function setExternalTables(tables, activeId) {
+  const list = (Array.isArray(tables) ? tables : [])
+    .filter((t) => t && typeof t.id === 'string' && t.id)
+    .map((t) => ({
+      id: t.id,
+      name: cleanName(t.name, 'PINBALL TABLE').slice(0, 40),
+      thumb: typeof t.thumb === 'string' ? t.thumb : null,
+      updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : Date.now(),
+      layout: t.layout && typeof t.layout === 'object' ? cloneLayout(t.layout) : defaultLayout()
+    }));
+  if (!list.length) return false;
+  const pick = list.some((t) => t.id === activeId) ? activeId : list[0].id;
+  externalStore = { activeId: pick, tables: list };
+  cache = externalStore;
+  return true;
+}
+
+export function clearExternalTables() {
+  externalStore = null;
+  cache = null;
+}
+
+// An optional synchronous score store (the standalone game's host can keep
+// high scores in a file on disk). Reads and writes go through this adapter.
+export function setScoreAdapter(adapter) {
+  scoreAdapter = adapter && typeof adapter === 'object' ? adapter : null;
+}
 
 export function listTables() {
   const store = loadStore();
@@ -441,6 +481,13 @@ function normalizeScores(list) {
 }
 
 function readScores(tableId) {
+  if (scoreAdapter) {
+    try {
+      return normalizeScores(scoreAdapter.load(tableId));
+    } catch (e) {
+      return [];
+    }
+  }
   try {
     const raw = window.localStorage.getItem(scoresKey(tableId));
     if (raw === null) return null;
@@ -451,6 +498,14 @@ function readScores(tableId) {
 }
 
 function writeScores(tableId, list) {
+  if (scoreAdapter) {
+    try {
+      scoreAdapter.save(tableId, list);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
   try {
     window.localStorage.setItem(scoresKey(tableId), JSON.stringify(list));
     return true;
