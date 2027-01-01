@@ -39,6 +39,7 @@ export const PAYLOAD_FILES = [
   'src/physics.js',
   'src/pixelfont.js',
   'src/sfx.js',
+  'src/targetart.js',
   'src/table.js',
   'src/theme.js',
   'src/uiart.js',

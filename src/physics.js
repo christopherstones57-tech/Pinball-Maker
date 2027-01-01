@@ -131,7 +131,8 @@ export class PinballSim {
         shape === 'target' ||
         shape === 'targetSingle' ||
         shape === 'targetStar' ||
-        shape === 'targetsMini'
+        shape === 'targetsMini' ||
+        shape === 'targetDrop'
       ) {
         const spec = targetSpec(b);
         rt.targets = spec.offsets.map((off) => {
@@ -356,7 +357,7 @@ export class PinballSim {
       const shape = b.type === 'custom' ? b.shape : b.type;
       if (rt.flash > 0) rt.flash = Math.max(0, rt.flash - dt * 3.4);
 
-      if (shape === 'targets' || shape === 'target') {
+      if (shape === 'targets' || shape === 'target' || shape === 'targetDrop') {
         for (const t of rt.targets) {
           if (t.flash > 0) t.flash = Math.max(0, t.flash - dt * 4);
           if (!t.up && this.time >= t.downUntil) {
@@ -824,6 +825,7 @@ export class PinballSim {
         blk.type === 'targetSingle' ||
         blk.type === 'targetStar' ||
         blk.type === 'targetsMini' ||
+        blk.type === 'targetDrop' ||
         isCustom;
       if (!isTarget) return;
       const rt = this.rt[i];

@@ -26,6 +26,7 @@ import {
 } from '../tableData.js';
 import { makeBlockTextures } from '../blockart.js';
 import { uphillLoopCenter, isBumperBlock } from '../blocks.js';
+import { preloadTargetArt } from '../targetart.js';
 import {
   getMusicSettings,
   onMusicChange,
@@ -112,6 +113,10 @@ function saveSpeedPref(n) {
 export class PlayScene extends Phaser.Scene {
   constructor() {
     super('Play');
+  }
+
+  preload() {
+    preloadTargetArt(this);
   }
 
   init(data) {
@@ -2727,6 +2732,11 @@ export class PlayScene extends Phaser.Scene {
         strength = 0.05 + flash * 0.4;
       } else if (shape === 'targets' || shape === 'target') {
         col = b.color ?? 0xffb31f;
+        w = 26;
+        yOff = 18;
+        strength = 0.04 + flash * 0.35;
+      } else if (shape === 'targetDrop') {
+        col = b.color ?? 0xff5a5a;
         w = 26;
         yOff = 18;
         strength = 0.04 + flash * 0.35;

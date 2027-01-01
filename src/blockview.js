@@ -18,7 +18,8 @@ import {
   makeLightTexture,
   makeCustomTextures
 } from './blockart.js';
-import { targetOffsets, targetSpec, isBumperBlock } from './blocks.js';
+import { targetOffsets, targetSpec, isBumperBlock, dropTargetSize } from './blocks.js';
+import { TARGET_UP_KEY, TARGET_DOWN_KEY } from './targetart.js';
 
 const ADD = Phaser.BlendModes.ADD;
 
@@ -78,6 +79,12 @@ export class BlockView {
       this.parts.img = this.addImg(art.key, 0, 0, art.w, art.h, art.ox, art.oy);
       this.parts.size = Math.max(art.w, art.h);
       this.glow = this.addGlow(0, 0, art.w * 1.1, art.h * 1.1, b.color ?? 0xff3fb4);
+    } else if (b.type === 'targetDrop') {
+      const { w, h } = dropTargetSize(b);
+      this.targetKeys = { up: TARGET_UP_KEY, down: TARGET_DOWN_KEY };
+      const img = this.addImg(TARGET_UP_KEY, 0, 0, w, h);
+      const glow = this.addGlow(0, 0, w * 1.5, h * 1.12, 0xe6212b);
+      this.parts.targets = [{ img, glow }];
     } else if (
       b.type === 'targets' ||
       b.type === 'targetsMini' ||
@@ -196,7 +203,14 @@ export class BlockView {
         ambient = 0.08;
       } else if (kind === 'spinner') {
         ambient = 0.08 + 0.06 * Math.abs(Math.cos(rt ? rt.angle : 0));
-      } else if (kind === 'targets' || kind === 'target' || kind === 'targetSingle' || kind === 'targetStar' || kind === 'targetsMini') {
+      } else if (
+        kind === 'targets' ||
+        kind === 'target' ||
+        kind === 'targetSingle' ||
+        kind === 'targetStar' ||
+        kind === 'targetsMini' ||
+        kind === 'targetDrop'
+      ) {
         ambient = rt && rt.multiballLit
           ? 0.24 + 0.14 * (0.5 + 0.5 * Math.sin(t / 150 + b.x * 0.01))
           : 0.05;
@@ -213,8 +227,16 @@ export class BlockView {
     if (kind === 'bumper') {
       const size = this.parts.size * (1 + 0.13 * flash);
       this.parts.img.setDisplaySize(size, size);
-    } else if (kind === 'targets' || kind === 'target' || kind === 'targetSingle' || kind === 'targetStar' || kind === 'targetsMini') {
+    } else if (
+      kind === 'targets' ||
+      kind === 'target' ||
+      kind === 'targetSingle' ||
+      kind === 'targetStar' ||
+      kind === 'targetsMini' ||
+      kind === 'targetDrop'
+    ) {
       const states = rt ? rt.targets : null;
+      const downAlpha = b.type === 'targetDrop' ? 0.9 : 0.75;
       this.parts.targets.forEach((t, i) => {
         const down = states ? !states[i].up : false;
         const tf = states ? states[i].flash : 0;
@@ -222,7 +244,7 @@ export class BlockView {
           t.img.setTexture(this.targetKeys[down ? 'down' : 'up']);
           t.down = down;
         }
-        t.img.setAlpha(down ? 0.75 : 1);
+        t.img.setAlpha(down ? downAlpha : 1);
         t.glow.setAlpha(0.9 * Math.max(tf, flash));
       });
     } else if (kind === 'crane') {

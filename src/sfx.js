@@ -130,6 +130,7 @@ const BLOCK_SFX_DEFAULTS = {
   targets: { pitch: 640, wave: 'triangle', decay: 0.11, sweep: -200, noise: 0.2 },
   targetsMini: { pitch: 840, wave: 'triangle', decay: 0.08, sweep: 140, noise: 0.15 },
   targetSingle: { pitch: 380, wave: 'square', decay: 0.16, sweep: -160, noise: 0.2 },
+  targetDrop: { pitch: 420, wave: 'square', decay: 0.16, sweep: -180, noise: 0.2 },
   targetStar: { pitch: 980, wave: 'sine', decay: 0.24, sweep: 420, noise: 0.04 },
   target: { pitch: 640, wave: 'triangle', decay: 0.11, sweep: -200, noise: 0.2 },
   spinner: { pitch: 1100, wave: 'sawtooth', decay: 0.2, sweep: 500, noise: 0.05 },

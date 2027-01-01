@@ -433,13 +433,18 @@ export class PlayerSelectScene extends Phaser.Scene {
     for (const b of blocks) {
       if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
       const shape = b.type === 'custom' ? b.shape : isBumperBlock(b) ? 'bumper' : b.type;
-      if (!['bumper', 'sling', 'light', 'targets', 'targetSingle', 'rollover', 'spinner'].includes(shape)) continue;
+      if (!['bumper', 'sling', 'light', 'targets', 'targetSingle', 'targetDrop', 'rollover', 'spinner'].includes(shape)) continue;
       const x = ox + b.x * sx;
       const y = oy + b.y * sy;
       const col = typeof b.color === 'number' ? b.color : cols[drawn % cols.length];
       if (shape === 'bumper' || shape === 'light' || shape === 'spinner') {
         g.fillStyle(col, 0.9);
         g.fillCircle(x, y, Math.max(1.5, Math.min(r * 0.12, (shape === 'light' ? 12 : 26) * sx)));
+      } else if (shape === 'targetDrop') {
+        g.fillStyle(col, 0.85);
+        g.fillRect(x - 5 * sx, y - 9 * sy, 10 * sx, 18 * sy);
+        g.fillStyle(0xffffff, 0.85);
+        g.fillRect(x - 3 * sx, y - 7 * sy, 6 * sx, 11 * sy);
       } else {
         g.fillStyle(col, 0.85);
         g.fillRect(x - 8 * sx, y - 3 * sy, 16 * sx, Math.max(2, 6 * sy));

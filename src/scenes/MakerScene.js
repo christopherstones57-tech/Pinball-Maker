@@ -63,6 +63,7 @@ import {
   tableColorValue
 } from '../palette.js';
 import { makeBlockTextures } from '../blockart.js';
+import { preloadTargetArt } from '../targetart.js';
 import { BlockView } from '../blockview.js';
 import { sfxFields, sfxWaves, getSfx, ensureSfx, playSynth, unlockAudio } from '../sfx.js';
 import {
@@ -107,6 +108,10 @@ function decalFitSize(iw, ih) {
 export class MakerScene extends Phaser.Scene {
   constructor() {
     super('Maker');
+  }
+
+  preload() {
+    preloadTargetArt(this);
   }
 
   init() {

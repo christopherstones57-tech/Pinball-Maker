@@ -27,6 +27,14 @@ export function isBumperBlock(b) {
 export const TARGET_SPACING = 26;
 export const TARGET_HALF_H = 5;
 export const TARGET_HALF_W = 10;
+export const DROP_TARGET_ASPECT = 2;
+
+// Display size of the PNG drop-target block, keeping the artwork's 1:2 aspect.
+export function dropTargetSize(b) {
+  const w = Math.max(20, Math.min(56, b.width ?? 30));
+  return { w, h: w * DROP_TARGET_ASPECT };
+}
+
 export const SPINNER_RADIUS = 22;
 export const ROLLOVER_A = 26;
 export const ROLLOVER_B = 14;
@@ -284,6 +292,10 @@ export function targetSpec(b) {
   if (b.type === 'custom' && b.shape === 'target') {
     return { offsets: [0], halfW: customSize(b) / 2, halfH: TARGET_HALF_H };
   }
+  if (b.type === 'targetDrop') {
+    const { w } = dropTargetSize(b);
+    return { offsets: [0], halfW: w / 2, halfH: TARGET_HALF_H };
+  }
   if (b.type === 'targetSingle') {
     const w = Math.max(24, Math.min(64, b.width ?? 44));
     return { offsets: [0], halfW: w / 2, halfH: TARGET_HALF_H };
@@ -317,6 +329,24 @@ function targetBankBounds(b) {
   const w = Math.abs(c) * half * 2 + Math.abs(s) * spec.halfH * 2;
   const h = Math.abs(s) * half * 2 + Math.abs(c) * spec.halfH * 2;
   return { x: b.x - w / 2, y: b.y - h / 2, w, h };
+}
+
+function dropTargetHit(b, x, y, pad) {
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const lx = (x - b.x) * c + (y - b.y) * s;
+  const ly = -(x - b.x) * s + (y - b.y) * c;
+  const { w, h } = dropTargetSize(b);
+  return Math.abs(lx) <= w / 2 + pad && Math.abs(ly) <= h / 2 + pad;
+}
+
+function dropTargetBounds(b) {
+  const { w, h } = dropTargetSize(b);
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const bw = Math.abs(c) * w + Math.abs(s) * h;
+  const bh = Math.abs(s) * w + Math.abs(c) * h;
+  return { x: b.x - bw / 2, y: b.y - bh / 2, w: bw, h: bh };
 }
 
 // Magnet crane: the pivot sits at the block position, the arm reaches out
@@ -508,6 +538,23 @@ export const BLOCK_TYPES = {
     ],
     hit: (b, x, y, pad) => targetBankHit(b, x, y, pad),
     bounds: targetBankBounds
+  },
+
+  targetDrop: {
+    label: 'DROP TARGET',
+    short: 'DROP',
+    icon: 'target',
+    tint: 0xe6212b,
+    rotatable: true,
+    defaults: () => ({ rot: 0, width: 30, points: 250, resetDelay: 2.5 }),
+    fields: [
+      num('width', 'WIDTH', 20, 56, 4),
+      num('points', 'POINTS', 50, 1000, 50),
+      num('resetDelay', 'RESET S', 0.5, 5, 0.5, { decimals: 1 }),
+      angleField()
+    ],
+    hit: dropTargetHit,
+    bounds: dropTargetBounds
   },
 
   targetStar: {

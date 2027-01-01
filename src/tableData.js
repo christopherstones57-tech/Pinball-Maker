@@ -8,6 +8,7 @@ import {
   migrateLayout,
   BLOCK_TYPES,
   isBumperBlock,
+  dropTargetSize,
   slingPoints,
   guidePoints,
   rampPaths,
@@ -126,6 +127,17 @@ function drawThumbBlock(ctx, b, k) {
     ctx.translate(b.x * k, b.y * k);
     ctx.rotate(b.rot || 0);
     ctx.fillRect(-half * k, -3, half * 2 * k, 6);
+    ctx.restore();
+  } else if (visible === 'targetDrop') {
+    const { w, h } = dropTargetSize(b);
+    ctx.save();
+    ctx.translate(b.x * k, b.y * k);
+    ctx.rotate(b.rot || 0);
+    ctx.globalAlpha = 0.8;
+    ctx.fillRect((-w / 2) * k, (-h / 2) * k, w * k, h * k);
+    ctx.fillStyle = '#e01e28';
+    ctx.globalAlpha = 1;
+    ctx.fillRect((-w * 0.34) * k, (-h / 2 + h * 0.08) * k, w * 0.68 * k, h * 0.14 * k);
     ctx.restore();
   } else if (visible === 'targetStar') {
     ctx.save();
