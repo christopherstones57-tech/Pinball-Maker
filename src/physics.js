@@ -83,6 +83,36 @@ export class PinballSim {
       for (const seg of blockSegments(b)) this.segments.push({ ...seg, block: i });
     });
 
+    // Solid picture layers: the traced outline of an outlined GIF or image
+    // becomes part of the playfield walls, following its size and rotation.
+    for (const d of Array.isArray(layout.decals) ? layout.decals : []) {
+      if (!d || !d.solid || !Array.isArray(d.outline)) continue;
+      const c = Math.cos(d.rot || 0);
+      const s = Math.sin(d.rot || 0);
+      for (const seg of d.outline) {
+        if (
+          !seg ||
+          !Number.isFinite(seg.x1) ||
+          !Number.isFinite(seg.y1) ||
+          !Number.isFinite(seg.x2) ||
+          !Number.isFinite(seg.y2)
+        ) {
+          continue;
+        }
+        const ax = seg.x1 * d.w;
+        const ay = seg.y1 * d.h;
+        const bx = seg.x2 * d.w;
+        const by = seg.y2 * d.h;
+        this.segments.push({
+          x1: d.x + ax * c - ay * s,
+          y1: d.y + ax * s + ay * c,
+          x2: d.x + bx * c - by * s,
+          y2: d.y + bx * s + by * c,
+          e: 0.55
+        });
+      }
+    }
+
     // Guided uphill loop ramps: the ball is captured at the ramp mouth and
     // rides the track up and around its loop before leaving at the exit lip.
     this.uphill = [];

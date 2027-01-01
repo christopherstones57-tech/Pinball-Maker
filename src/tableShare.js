@@ -150,7 +150,9 @@ export async function prepareTableShare(tableId) {
       y: d.y,
       w: d.w,
       h: d.h,
-      rot: d.rot ?? 0
+      rot: d.rot ?? 0,
+      solid: !!d.solid,
+      outline: Array.isArray(d.outline) ? d.outline : []
     });
   }
 

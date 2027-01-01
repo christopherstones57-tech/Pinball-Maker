@@ -46,7 +46,7 @@ Everything is packed into one screen: crisp vector-style neon artwork, a respons
 - Share and import tables as compact text codes or JSON files, recreating every block, custom block, colour, angle, mission, background and picture layer in a free slot
 - Spinners respond to any ball contact, with rim hits spinning faster and scoring more
 - Per-table top-ten high-score leaderboard: qualifying scores take three-letter initials on Game Over and save with the chosen ball and table angle, and the start screen's HIGH SCORES button opens a full-screen pixel-art leaderboard with a confirmed CLEAR SCORES option
-- Import a PNG, JPG or animated GIF as a picture layer that keeps moving in the Maker and in play, on top of a PNG/JPG background, and resize or rotate it live with a corner handle or the +/- buttons
+- Import a PNG, JPG or animated GIF as a picture layer that keeps moving in the Maker and in play, on top of a PNG/JPG background, resize or rotate it live with a corner handle or the +/- buttons, and use the outliner tool to trace its edges into a solid outline the ball bounces off
 - Swinging magnet crane that lifts, carries and drops the ball, plus big, mini and star drop targets
 - Creator-made missions (up to five per table) that award the jackpot when all are complete
 - HD neon 3D-styled art rendered in code, no external assets required

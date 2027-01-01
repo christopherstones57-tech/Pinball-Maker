@@ -74,6 +74,7 @@ import {
   decalContains,
   mountDecals,
   resizeDecalItem,
+  traceDecalOutline,
   updateDecalAnimations
 } from '../decals.js';
 import { loadGifAnimation } from '../gif.js';
@@ -143,6 +144,7 @@ export class MakerScene extends Phaser.Scene {
     this.colorPick = null;
     this.missionsOpen = false;
     this.selectedDecal = null;
+    this.outlineBusy = false;
     this.decalItems = [];
     this.bgOpen = false;
     this.bgCards = [];
@@ -238,6 +240,9 @@ export class MakerScene extends Phaser.Scene {
     this.blockLayer = this.add.container(0, 0);
     this.world.add(this.blockLayer);
 
+    this.decalOutlineGfx = this.add.graphics();
+    this.world.add(this.decalOutlineGfx);
+
     // static flippers, so the playfield reads exactly like the real table
     this.flipperImgs = {};
     for (const side of ['L', 'R']) {
@@ -265,6 +270,33 @@ export class MakerScene extends Phaser.Scene {
     if (!this.decalLayer) return;
     this.decalLayer.removeAll(true);
     this.decalItems = mountDecals(this, this.decalLayer, this.layout.decals || []);
+    this.refreshDecalOutlines();
+  }
+
+  // Draw the solid collision outline traced around outlined pictures/GIFs.
+  refreshDecalOutlines() {
+    const g = this.decalOutlineGfx;
+    if (!g) return;
+    g.clear();
+    for (const d of this.layout.decals || []) {
+      if (!d || !d.solid || !Array.isArray(d.outline) || !d.outline.length) continue;
+      const c = Math.cos(d.rot || 0);
+      const s = Math.sin(d.rot || 0);
+      g.lineStyle(1.8, 0x2ee6ff, 0.9);
+      for (const seg of d.outline) {
+        if (!seg) continue;
+        const ax = seg.x1 * d.w;
+        const ay = seg.y1 * d.h;
+        const bx = seg.x2 * d.w;
+        const by = seg.y2 * d.h;
+        g.lineBetween(
+          d.x + ax * c - ay * s,
+          d.y + ax * s + ay * c,
+          d.x + bx * c - by * s,
+          d.y + bx * s + by * c
+        );
+      }
+    }
   }
 
   rebuildBlocks() {
@@ -1705,7 +1737,16 @@ export class MakerScene extends Phaser.Scene {
     this.decalBtnRotate = mk('rotate-cw', () => this.rotateDecal());
     this.decalBtnDelete = mk('trash-2', () => this.deleteDecal(), true);
     this.decalBtnDone = mk('check', () => this.closeDecalPanel(), true);
-    this.decalPanel.add([this.decalPanelBg, this.decalPanelTitle, this.decalPanelHint]);
+    this.decalBtnOutline = mk('scan', () => this.toggleDecalOutline());
+    this.decalOutlineLabel = this.add
+      .text(0, 0, 'MAKE EDGES SOLID', {
+        fontFamily: SANS,
+        fontSize: '9px',
+        fontStyle: '800',
+        color: '#8fa2ff'
+      })
+      .setOrigin(0, 0.5);
+    this.decalPanel.add([this.decalPanelBg, this.decalPanelTitle, this.decalPanelHint, this.decalOutlineLabel]);
     this.decalPanelVisible = false;
   }
 
@@ -1718,7 +1759,7 @@ export class MakerScene extends Phaser.Scene {
     const w = this.lay.width;
     const h = this.lay.height;
     const pw = Math.max(124, Math.min(204, this.sideW ? this.sideW - 12 : 150));
-    const ph = 94;
+    const ph = 146;
     const px = 6;
     const py = (this.area ? this.area.y : 60);
     const g = this.decalPanelBg;
@@ -1732,12 +1773,12 @@ export class MakerScene extends Phaser.Scene {
     g.lineStyle(1, 0x9a6bff, 0.4);
     g.strokeRoundedRect(px + 4, py + 4, pw - 8, ph - 8, 10);
     this.decalPanelTitle.setPosition(px + 10, py + 20).setFontSize(pw < 170 ? 10 : 12);
-    this.decalPanelHint.setPosition(px + 10, py + 72).setWordWrapWidth(Math.max(40, pw - 20));
+    this.decalPanelHint.setPosition(px + 10, py + 110).setWordWrapWidth(Math.max(40, pw - 20));
     this.decalPanelHint.setText(`DRAG TO MOVE · CORNER TO RESIZE · ${Math.round(d.w)}x${Math.round(d.h)}`);
     const bs = pw >= 140 ? 24 : 20;
     const gap = 3;
     let bx = px + pw - 10 - bs / 2;
-    const by = py + 46;
+    const by = py + 44;
     this.decalBtnDone.setSize(bs).setPos(bx, by);
     bx -= bs + gap;
     this.decalBtnDelete.setSize(bs).setPos(bx, by);
@@ -1747,6 +1788,16 @@ export class MakerScene extends Phaser.Scene {
     this.decalBtnBigger.setSize(bs).setPos(bx, by);
     bx -= bs + gap;
     this.decalBtnSmaller.setSize(bs).setPos(bx, by);
+    const oy = py + 79;
+    const os = Math.min(bs, 22);
+    this.decalBtnOutline.setSize(os).setPos(px + 10 + os / 2, oy);
+    const hasSolid = !!d.solid && Array.isArray(d.outline) && d.outline.length > 0;
+    this.decalBtnOutline.setHot(hasSolid);
+    this.decalOutlineLabel
+      .setPosition(px + 10 + os + 6, oy)
+      .setFontSize(pw < 150 ? 8 : 9)
+      .setColor(hasSolid ? '#2ee6ff' : '#8fa2ff')
+      .setText(this.outlineBusy ? 'TRACING OUTLINE…' : hasSolid ? 'EDGES SOLID: ON' : 'MAKE EDGES SOLID');
   }
 
   pickDecal() {
@@ -1904,6 +1955,7 @@ export class MakerScene extends Phaser.Scene {
     const item = this.decalItems.find((it) => it.decal.id === d.id);
     if (item) resizeDecalItem(item, nw, nh);
     else this.refresh();
+    this.refreshDecalOutlines();
     this.drawOverlay(this.time ? this.time.now : 0);
     this.refreshDecalPanel();
     haptic('tick');
@@ -1922,9 +1974,59 @@ export class MakerScene extends Phaser.Scene {
     } else {
       this.refresh();
     }
+    this.refreshDecalOutlines();
     this.drawOverlay(this.time ? this.time.now : 0);
     this.refreshDecalPanel();
     haptic('tick');
+  }
+
+  async toggleDecalOutline() {
+    const d = this.selectedDecalObj();
+    if (!d || this.outlineBusy) return;
+    if (d.solid && Array.isArray(d.outline) && d.outline.length) {
+      this.pushUndo();
+      d.solid = false;
+      d.outline = [];
+      setDraft(this.layout);
+      const item = this.decalItems.find((it) => it.decal.id === d.id);
+      if (item && item.decal) {
+        item.decal.solid = false;
+        item.decal.outline = [];
+      }
+      this.refreshDecalOutlines();
+      this.refreshDecalPanel();
+      this.toastMsg('Picture edges are no longer solid');
+      haptic('tick');
+      return;
+    }
+    this.outlineBusy = true;
+    this.refreshDecalPanel();
+    const segs = await traceDecalOutline(d.src);
+    this.outlineBusy = false;
+    if (!this.sys || !this.sys.isActive()) return;
+    const cur = (this.layout.decals || []).find((x) => x.id === d.id);
+    if (!cur) {
+      this.refreshDecalPanel();
+      return;
+    }
+    if (!segs || !segs.length) {
+      this.toastMsg('Could not trace that picture');
+      this.refreshDecalPanel();
+      return;
+    }
+    this.pushUndo();
+    cur.solid = true;
+    cur.outline = segs;
+    setDraft(this.layout);
+    const item = this.decalItems.find((it) => it.decal.id === cur.id);
+    if (item && item.decal) {
+      item.decal.solid = true;
+      item.decal.outline = segs;
+    }
+    this.refreshDecalOutlines();
+    this.refreshDecalPanel();
+    this.toastMsg('Solid outline added — the ball bounces off this picture');
+    haptic('impact');
   }
 
   deleteDecal() {
@@ -2942,6 +3044,7 @@ export class MakerScene extends Phaser.Scene {
         d.h = nh;
         const item = this.decalItems.find((it) => it.decal.id === d.id);
         if (item) resizeDecalItem(item, nw, nh);
+        this.refreshDecalOutlines();
         this.drawOverlay(this.time.now);
       }
       return;
@@ -2967,6 +3070,7 @@ export class MakerScene extends Phaser.Scene {
             item.decal.y = ny;
           }
         }
+        this.refreshDecalOutlines();
         this.drawOverlay(this.time.now);
       }
       return;

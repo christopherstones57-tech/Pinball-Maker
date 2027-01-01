@@ -19,20 +19,45 @@ export function newDecalId() {
   return 'd' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36);
 }
 
+function cleanOutline(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const s of list) {
+    if (!s || typeof s !== 'object') continue;
+    if (
+      !Number.isFinite(s.x1) ||
+      !Number.isFinite(s.y1) ||
+      !Number.isFinite(s.x2) ||
+      !Number.isFinite(s.y2)
+    ) {
+      continue;
+    }
+    const clampN = (v) => Math.max(-0.6, Math.min(0.6, v));
+    out.push({ x1: clampN(s.x1), y1: clampN(s.y1), x2: clampN(s.x2), y2: clampN(s.y2) });
+    if (out.length >= 300) break;
+  }
+  return out;
+}
+
 export function normalizeDecals(list) {
   if (!Array.isArray(list)) return [];
   return list
     .filter((d) => d && typeof d.id === 'string' && typeof d.src === 'string' && d.src.startsWith('data:image/'))
     .slice(0, MAX_DECALS)
-    .map((d) => ({
-      id: d.id,
-      src: d.src,
-      x: clamp(d.x, -TABLE.W, TABLE.W * 2, TABLE.W / 2),
-      y: clamp(d.y, -TABLE.H, TABLE.H * 2, TABLE.H / 2),
-      w: clamp(d.w, 16, TABLE.W * 2, 150),
-      h: clamp(d.h, 16, TABLE.H * 2, 150),
-      rot: typeof d.rot === 'number' && Number.isFinite(d.rot) ? d.rot : 0
-    }));
+    .map((d) => {
+      const outline = cleanOutline(d.outline);
+      return {
+        id: d.id,
+        src: d.src,
+        x: clamp(d.x, -TABLE.W, TABLE.W * 2, TABLE.W / 2),
+        y: clamp(d.y, -TABLE.H, TABLE.H * 2, TABLE.H / 2),
+        w: clamp(d.w, 16, TABLE.W * 2, 150),
+        h: clamp(d.h, 16, TABLE.H * 2, 150),
+        rot: typeof d.rot === 'number' && Number.isFinite(d.rot) ? d.rot : 0,
+        solid: !!d.solid && outline.length > 0,
+        outline
+      };
+    });
 }
 
 // Inverse-rotate a point into a decal's local frame and test its rectangle.
@@ -271,6 +296,123 @@ export function updateDecalAnimations(scene, delta) {
       paintGifEntry(entry, index);
     }
   }
+}
+
+// Trace the outline of a picture or animated GIF into normalized collision
+// segments. Transparent pixels are followed around their visible silhouette;
+// fully opaque pictures keep their rectangular edge. Coordinates are stored
+// relative to the decal centre in [-0.5, 0.5] so resizing and rotating the
+// picture also transforms its solid edge.
+export async function traceDecalOutline(src) {
+  let source = null;
+  if (isGifDataUrl(src)) {
+    const anim = await loadGifAnimation(src, DECAL_GIF_OPTIONS);
+    if (anim && anim.frames && anim.frames[0] && anim.frames[0].canvas) {
+      source = anim.frames[0].canvas;
+    }
+  } else {
+    source = await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const max = 96;
+          const iw = img.naturalWidth || img.width || 1;
+          const ih = img.naturalHeight || img.height || 1;
+          const k = Math.min(1, max / Math.max(iw, ih));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(iw * k));
+          canvas.height = Math.max(1, Math.round(ih * k));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas);
+        } catch (e) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+  if (!source || !source.width || !source.height) return null;
+
+  const maxSide = 36;
+  const scale = Math.min(1, maxSide / Math.max(source.width, source.height));
+  const cols = Math.max(4, Math.round(source.width * scale));
+  const rows = Math.max(4, Math.round(source.height * scale));
+  const sample = document.createElement('canvas');
+  sample.width = cols;
+  sample.height = rows;
+  const sctx = sample.getContext('2d', { willReadFrequently: true });
+  if (!sctx) return null;
+  sctx.imageSmoothingEnabled = true;
+  sctx.drawImage(source, 0, 0, cols, rows);
+  let data;
+  try {
+    data = sctx.getImageData(0, 0, cols, rows).data;
+  } catch (e) {
+    return null;
+  }
+
+  // Missing alpha means the picture is completely opaque: the whole frame is
+  // solid and the outline below comes out as the four rectangle edges.
+  const mask = [];
+  let solidCount = 0;
+  for (let r = 0; r < rows; r++) {
+    const row = new Uint8Array(cols);
+    for (let c = 0; c < cols; c++) {
+      const a = data[(r * cols + c) * 4 + 3];
+      if (a >= 48) {
+        row[c] = 1;
+        solidCount++;
+      }
+    }
+    mask.push(row);
+  }
+  if (!solidCount) return null;
+
+  const hLines = new Map();
+  const vLines = new Map();
+  const addInterval = (map, key, a, b) => {
+    let list = map.get(key);
+    if (!list) {
+      list = [];
+      map.set(key, list);
+    }
+    list.push([a, b]);
+  };
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!mask[r][c]) continue;
+      if (r === 0 || !mask[r - 1][c]) addInterval(hLines, r, c, c + 1);
+      if (r === rows - 1 || !mask[r + 1][c]) addInterval(hLines, r + 1, c, c + 1);
+      if (c === 0 || !mask[r][c - 1]) addInterval(vLines, c, r, r + 1);
+      if (c === cols - 1 || !mask[r][c + 1]) addInterval(vLines, c + 1, r, r + 1);
+    }
+  }
+  const merge = (list) => {
+    list.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const out = [];
+    for (const [a, b] of list) {
+      const last = out[out.length - 1];
+      if (last && a <= last[1] + 1e-4) last[1] = Math.max(last[1], b);
+      else out.push([a, b]);
+    }
+    return out;
+  };
+  const round = (v) => Math.round(v * 10000) / 10000;
+  const segs = [];
+  for (const [yi, list] of hLines) {
+    const y = round(-0.5 + yi / rows);
+    for (const [a, b] of merge(list)) {
+      segs.push({ x1: round(-0.5 + a / cols), y1: y, x2: round(-0.5 + b / cols), y2: y });
+    }
+  }
+  for (const [xi, list] of vLines) {
+    const x = round(-0.5 + xi / cols);
+    for (const [a, b] of merge(list)) {
+      segs.push({ x1: x, y1: round(-0.5 + a / rows), x2: x, y2: round(-0.5 + b / rows) });
+    }
+  }
+  return segs.length ? segs.slice(0, 300) : null;
 }
 
 // Add images for every decal to a scene container, under the blocks.
