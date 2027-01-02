@@ -1,6 +1,7 @@
 // Built-in table backgrounds and the player's own background library.
-// The built-in backdrops are drawn in code (art.js) so they ship with the
-// game. Photos the player imports are baked to a compact JPEG and kept in this
+// The built-in backdrops are drawn in code (art.js and builtinart.js) so they
+// ship with the game and travel by reference in shared tables and exported
+// games. Photos the player imports are baked to a compact JPEG and kept in this
 // library under their own keys, so any table can pick one by reference without
 // copying the whole image into every table slot. Animated GIFs are imported as
 // animated picture layers instead (see decals.js).
@@ -15,8 +16,15 @@ export function isGifDataUrl(src) {
 
 export const BUILTIN_BACKGROUNDS = [
   { id: 'stonkies', ref: 'builtin:stonkies', name: 'STONKIES PINBALL' },
-  { id: 'neon', ref: 'builtin:neon', name: 'NEON PINBALL' }
+  { id: 'neon', ref: 'builtin:neon', name: 'NEON PINBALL' },
+  { id: 'cyberpunk', ref: 'builtin:cyberpunk', name: 'NEON CITY' },
+  { id: 'gothic', ref: 'builtin:gothic', name: 'GOTHIC MOON' },
+  { id: 'sphinx', ref: 'builtin:sphinx', name: 'DESERT SPHINX' },
+  { id: 'arcade', ref: 'builtin:arcade', name: 'CURSED ARCADE' },
+  { id: 'dragon', ref: 'builtin:dragon', name: 'DRAGON CASTLE' }
 ];
+
+export const EXTRA_BUILTIN_BACKGROUND_IDS = ['cyberpunk', 'gothic', 'sphinx', 'arcade', 'dragon'];
 
 export const BUILTIN_BACKGROUND_IDS = BUILTIN_BACKGROUNDS.map((b) => b.id);
 

@@ -64,8 +64,9 @@ function hash01(i, salt = 1) {
 
 // Animated full-screen backdrop for the custom start screen and sub-screens.
 // `bg` is a preset id ('preset:grid', 'preset:stars'), a built-in table
-// backdrop reference ('builtin:neon', 'builtin:stonkies') or an image data URL
-// (the caller draws the picture underneath, so this only adds the veil).
+// backdrop reference ('builtin:*') or an image data URL. The picture itself
+// sits underneath when `withPicture` is true or bg is an image, so only the
+// moving veil and streaks are drawn over it.
 export function hashKey(str) {
   let h = 5381;
   const s = String(str || '');
@@ -73,9 +74,10 @@ export function hashKey(str) {
   return (h >>> 0).toString(36);
 }
 
-export function drawBackdrop(g, bg, scheme, w, h, time) {
+export function drawBackdrop(g, bg, scheme, w, h, time, withPicture) {
   const t = time / 1000;
-  if (isImageDataUrl(bg)) {
+  const builtinWithPicture = withPicture && typeof bg === 'string' && bg.startsWith('builtin:');
+  if (isImageDataUrl(bg) || builtinWithPicture) {
     // The picture itself sits underneath; add a moving veil, light streaks and
     // vignette so the menu text stays readable.
     g.fillStyle(scheme.bg, 0.42);

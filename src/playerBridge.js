@@ -88,6 +88,11 @@ export const PLAYER_BUTTON_STYLE_IDS = PLAYER_BUTTON_STYLES.map((b) => b.id);
 export const PLAYER_BG_PRESETS = [
   { id: 'builtin:neon', name: 'NEON PINBALL' },
   { id: 'builtin:stonkies', name: 'STONKIES PINBALL' },
+  { id: 'builtin:cyberpunk', name: 'NEON CITY' },
+  { id: 'builtin:gothic', name: 'GOTHIC MOON' },
+  { id: 'builtin:sphinx', name: 'DESERT SPHINX' },
+  { id: 'builtin:arcade', name: 'CURSED ARCADE' },
+  { id: 'builtin:dragon', name: 'DRAGON CASTLE' },
   { id: 'preset:grid', name: 'GRID CABINET' },
   { id: 'preset:stars', name: 'STARFIELD' }
 ];

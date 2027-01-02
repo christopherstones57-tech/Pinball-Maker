@@ -18,6 +18,7 @@ import {
 } from '../art.js';
 import {
   BUILTIN_BACKGROUNDS,
+  EXTRA_BUILTIN_BACKGROUND_IDS,
   MAX_LIBRARY_BACKGROUNDS,
   MAX_GIF_BYTES,
   MAX_GIF_CHARS,
@@ -3522,7 +3523,7 @@ export class MakerScene extends Phaser.Scene {
         const k = Math.max(144 / TABLE.W, 256 / TABLE.H);
         const dw = TABLE.W * k;
         const dh = TABLE.H * k;
-        const focal = item.id === 'stonkies' ? 0.88 : 0.42;
+        const focal = item.id === 'stonkies' ? 0.88 : EXTRA_BUILTIN_BACKGROUND_IDS.includes(item.id) ? 0.25 : 0.42;
         const dy = Math.min(0, Math.max(256 - dh, 128 - dh * focal));
         ctx.save();
         ctx.translate((144 - dw) / 2, dy);

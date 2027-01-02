@@ -6,6 +6,7 @@ import { normalizeTableColors, colorHex, lightenColor, darkenColor } from './pal
 import { isBumperBlock } from './blocks.js';
 import { isBuiltinBg, isGifDataUrl, resolveBgImage } from './backgrounds.js';
 import { loadGifAnimation } from './gif.js';
+import { drawExtraBuiltinBackdrop } from './builtinart.js';
 
 function canvasOf(scene, key, w, h, draw) {
   if (scene.textures.exists(key)) return;
@@ -83,10 +84,12 @@ export function makeTableBackdrop(scene, colors) {
 }
 
 // --- built-in table backgrounds ------------------------------------------
-// Two selectable built-in backdrops drawn in code at playfield resolution:
-// a bright yellow "Stonkies Pinball." logo table and a neon pinball emblem
-// table. They sit under the neon walls, lane inserts, drain and cabinet frame
-// the same way an imported photo does, but without the dark photo veil.
+// Selectable backdrops drawn in code at playfield resolution: a bright yellow
+// "Stonkies Pinball." logo table, a neon pinball emblem table, and the extra
+// painted scenes in builtinart.js (neon city, gothic moon, desert sphinx,
+// cursed arcade and dragon castle). They sit under the neon walls, lane
+// inserts, drain and cabinet frame the same way an imported photo does, but
+// without the dark photo veil.
 
 function builtinBolt(ctx, pts, color, width) {
   ctx.save();
@@ -508,6 +511,7 @@ function drawStonkiesBuiltin(ctx) {
 export function drawBuiltinBackdrop(ctx, id) {
   if (id === 'stonkies') drawStonkiesBuiltin(ctx);
   else if (id === 'neon') drawNeonBuiltin(ctx);
+  else drawExtraBuiltinBackdrop(ctx, id);
 }
 
 // The playfield backdrop: either the built-in neon artwork, a built-in or

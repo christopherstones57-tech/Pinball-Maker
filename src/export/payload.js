@@ -19,6 +19,7 @@ export const PAYLOAD_FILES = [
   'vendor/phaser.min.js',
   'vendor/symbols.js',
   'src/art.js',
+  'src/builtinart.js',
   'src/backgrounds.js',
   'src/ballart.js',
   'src/balls.js',

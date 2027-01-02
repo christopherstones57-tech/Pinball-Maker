@@ -10,6 +10,10 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.12
+
+Pinball Maker 0.7.12 adds five new built-in table backgrounds drawn in code — Neon City, Gothic Moon, Desert Sphinx, Cursed Arcade and Dragon Castle — for seven built-in backdrops in total. They are available to every table in the Maker, travel by reference in shared tables and appear in exported games' start screens.
+
 ## What's new in 0.7.11
 
 Pinball Maker 0.7.11 makes exported games carry every imported GIF and picture: table images are now written as separate files in the exported game instead of one huge data file, and the exported player loads them all before starting a table. Saving a table also waits for its pictures to finish storing, with a clear message if the device cannot store one.
