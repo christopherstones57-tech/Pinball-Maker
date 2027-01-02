@@ -10,9 +10,13 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.13
+
+Pinball Maker 0.7.13 uses the five original full-quality illustrated backgrounds — Neon City, Gothic Moon, Desert Sphinx, Cursed Arcade and Dragon Castle — as the only built-in table backgrounds to choose from, replacing all the earlier drawn defaults. They keep their original transparency and resolution, appear in the Maker and exported game start screens, and travel by reference in shared tables.
+
 ## What's new in 0.7.12
 
-Pinball Maker 0.7.12 adds five new built-in table backgrounds drawn in code — Neon City, Gothic Moon, Desert Sphinx, Cursed Arcade and Dragon Castle — for seven built-in backdrops in total. They are available to every table in the Maker, travel by reference in shared tables and appear in exported games' start screens.
+Pinball Maker 0.7.12 adds five new built-in table backgrounds — Neon City, Gothic Moon, Desert Sphinx, Cursed Arcade and Dragon Castle — for seven built-in backdrops in total. They are available to every table in the Maker, travel by reference in shared tables and appear in exported games' start screens.
 
 ## What's new in 0.7.11
 

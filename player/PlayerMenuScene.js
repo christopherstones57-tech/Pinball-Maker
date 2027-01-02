@@ -10,7 +10,7 @@ import { playSfx, unlockAudio } from '../src/sfx.js';
 import { setActiveTable } from '../src/tableData.js';
 import { getPlayerConfig, normaliseStartConfig, schemeFor, PLAYER_MENU_ITEMS } from '../src/playerBridge.js';
 import { isBuiltinBg } from '../src/backgrounds.js';
-import { drawBuiltinBackdrop } from '../src/art.js';
+import { loadBuiltinBackgroundImage, drawBuiltinBackdropImage } from '../src/art.js';
 import { COARSE } from '../src/layout.js';
 import {
   SANS,
@@ -201,32 +201,47 @@ export class PlayerMenuScene extends Phaser.Scene {
     }
   }
 
-  // Draw a code-built table backdrop into a landscape menu picture, cropping
+  // Draw a built-in table backdrop into a landscape menu picture, cropping
   // the part of the tall playfield artwork that shows its main subject.
   prepareBuiltinBackdrop(id) {
     const key = `pbg-builtin-${id}`;
-    if (!this.textures.exists(key)) {
+    if (this.textures.exists(key)) {
+      this.bgKey = key;
+      this.bgImage.setTexture(key).setVisible(true);
+      return;
+    }
+    const paint = (src) => {
       try {
-        const src = document.createElement('canvas');
-        src.width = 540;
-        src.height = 1920;
-        drawBuiltinBackdrop(src.getContext('2d'), id);
         const out = document.createElement('canvas');
         out.width = 960;
         out.height = 540;
         const octx = out.getContext('2d');
         const cropH = (540 * 540) / 960;
-        const focals = { stonkies: 1700, neon: 900, cyberpunk: 360, gothic: 330, sphinx: 320, arcade: 320, dragon: 250 };
+        const focals = { cyberpunk: 360, gothic: 330, sphinx: 320, arcade: 320, dragon: 250 };
         const focal = focals[id] || 320;
         const sy = Math.max(0, Math.min(1920 - cropH, focal - cropH / 2));
         octx.drawImage(src, 0, sy, 540, cropH, 0, 0, 960, 540);
-        this.textures.addCanvas(key, out);
+        if (!this.textures.exists(key)) this.textures.addCanvas(key, out);
+        this.bgKey = key;
+        if (this.bgImage && this.bgImage.active) {
+          this.bgImage.setTexture(key).setVisible(true);
+          if (this.lay) this.layout();
+        }
       } catch (e) {
-        return;
+        // keep the code-drawn menu backdrop
       }
-    }
-    this.bgKey = key;
-    this.bgImage.setTexture(key).setVisible(true);
+    };
+    const src = document.createElement('canvas');
+    src.width = 540;
+    src.height = 1920;
+    const paintImage = (img) => {
+      drawBuiltinBackdropImage(src.getContext('2d'), img);
+      paint(src);
+    };
+    const ready = loadBuiltinBackgroundImage(id, (img) => {
+      if (img) paintImage(img);
+    });
+    if (ready) paintImage(ready);
   }
 
   onResize(gameSize) {

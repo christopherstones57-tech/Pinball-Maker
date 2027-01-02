@@ -1,10 +1,10 @@
 // Built-in table backgrounds and the player's own background library.
-// The built-in backdrops are drawn in code (art.js and builtinart.js) so they
-// ship with the game and travel by reference in shared tables and exported
-// games. Photos the player imports are baked to a compact JPEG and kept in this
-// library under their own keys, so any table can pick one by reference without
-// copying the whole image into every table slot. Animated GIFs are imported as
-// animated picture layers instead (see decals.js).
+// The five built-in backdrops are full-quality PNGs from assets/backgrounds
+// that ship with the game and travel by reference in shared tables and
+// exported games. Photos the player imports are baked to a compact JPEG and
+// kept in this library under their own keys, so any table can pick one by
+// reference without copying the whole image into every table slot. Animated
+// GIFs are imported as animated picture layers instead (see decals.js).
 
 export const MAX_LIBRARY_BACKGROUNDS = 8;
 export const MAX_GIF_BYTES = 800 * 1024;
@@ -15,16 +15,12 @@ export function isGifDataUrl(src) {
 }
 
 export const BUILTIN_BACKGROUNDS = [
-  { id: 'stonkies', ref: 'builtin:stonkies', name: 'STONKIES PINBALL' },
-  { id: 'neon', ref: 'builtin:neon', name: 'NEON PINBALL' },
-  { id: 'cyberpunk', ref: 'builtin:cyberpunk', name: 'NEON CITY' },
-  { id: 'gothic', ref: 'builtin:gothic', name: 'GOTHIC MOON' },
-  { id: 'sphinx', ref: 'builtin:sphinx', name: 'DESERT SPHINX' },
-  { id: 'arcade', ref: 'builtin:arcade', name: 'CURSED ARCADE' },
-  { id: 'dragon', ref: 'builtin:dragon', name: 'DRAGON CASTLE' }
+  { id: 'cyberpunk', ref: 'builtin:cyberpunk', name: 'NEON CITY', image: '04-Neon-Metropolis.png' },
+  { id: 'gothic', ref: 'builtin:gothic', name: 'GOTHIC MOON', image: '06-Haunted-Hollow.png' },
+  { id: 'sphinx', ref: 'builtin:sphinx', name: 'DESERT SPHINX', image: '08-Egyptian-Sands.png' },
+  { id: 'arcade', ref: 'builtin:arcade', name: 'CURSED ARCADE', image: 'midnight-arcade-background.png' },
+  { id: 'dragon', ref: 'builtin:dragon', name: 'DRAGON CASTLE', image: '03-Dragons-Realm.png' }
 ];
-
-export const EXTRA_BUILTIN_BACKGROUND_IDS = ['cyberpunk', 'gothic', 'sphinx', 'arcade', 'dragon'];
 
 export const BUILTIN_BACKGROUND_IDS = BUILTIN_BACKGROUNDS.map((b) => b.id);
 
@@ -49,6 +45,15 @@ export function isBuiltinBg(bg) {
 
 export function builtinBackground(bg) {
   return BUILTIN_BACKGROUNDS.find((b) => b.ref === bg) || null;
+}
+
+// URL of an illustrated built-in backdrop's original PNG, or null for a
+// code-drawn built-in. Resolved from this module so exports and the desktop
+// app find assets/backgrounds beside src/.
+export function builtinBackgroundImage(bg) {
+  const item = builtinBackground(bg);
+  if (!item || !item.image) return null;
+  return new URL(`../assets/backgrounds/${item.image}`, import.meta.url).href;
 }
 
 function readIndex() {

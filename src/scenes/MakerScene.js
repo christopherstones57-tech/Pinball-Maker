@@ -11,14 +11,14 @@ import {
   backdropKeyFor,
   applyTableBackdrop,
   makeTableTemplateCanvas,
-  drawBuiltinBackdrop,
+  loadBuiltinBackgroundImage,
+  drawBuiltinBackdropImage,
   makeBallTexture,
   makeFlipperTextures,
   flipperOrigin
 } from '../art.js';
 import {
   BUILTIN_BACKGROUNDS,
-  EXTRA_BUILTIN_BACKGROUND_IDS,
   MAX_LIBRARY_BACKGROUNDS,
   MAX_GIF_BYTES,
   MAX_GIF_CHARS,
@@ -3374,7 +3374,13 @@ export class MakerScene extends Phaser.Scene {
     const w = this.lay.width;
     const h = this.lay.height;
     const items = [
-      ...BUILTIN_BACKGROUNDS.map((b) => ({ kind: 'builtin', ref: b.ref, id: b.id, name: b.name })),
+      ...BUILTIN_BACKGROUNDS.map((b) => ({
+        kind: 'builtin',
+        ref: b.ref,
+        id: b.id,
+        name: b.name,
+        image: b.image || null
+      })),
       ...listLibraryBackgrounds().map((b) => ({ kind: 'lib', ref: 'lib:' + b.id, id: b.id, name: b.name }))
     ];
     const gap = 6;
@@ -3513,28 +3519,42 @@ export class MakerScene extends Phaser.Scene {
     const key = item.kind === 'builtin' ? `bgthumb-builtin-${item.id}` : `bgthumb-lib-${item.id}`;
     if (this.textures.exists(key)) return key;
     if (item.kind === 'builtin') {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = 144;
-        canvas.height = 256;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#04051a';
-        ctx.fillRect(0, 0, 144, 256);
-        const k = Math.max(144 / TABLE.W, 256 / TABLE.H);
-        const dw = TABLE.W * k;
-        const dh = TABLE.H * k;
-        const focal = item.id === 'stonkies' ? 0.88 : EXTRA_BUILTIN_BACKGROUND_IDS.includes(item.id) ? 0.25 : 0.42;
-        const dy = Math.min(0, Math.max(256 - dh, 128 - dh * focal));
-        ctx.save();
-        ctx.translate((144 - dw) / 2, dy);
-        ctx.scale(k, k);
-        drawBuiltinBackdrop(ctx, item.id);
-        ctx.restore();
-        this.textures.addCanvas(key, canvas);
-        return key;
-      } catch (e) {
-        return null;
+      if (this.bgThumbLoading.has(key)) return null;
+      this.bgThumbLoading.add(key);
+      const paint = (img) => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 144;
+          canvas.height = 256;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#04051a';
+          ctx.fillRect(0, 0, 144, 256);
+          const k = Math.max(144 / TABLE.W, 256 / TABLE.H);
+          const dw = TABLE.W * k;
+          const dh = TABLE.H * k;
+          const focal = 0.25;
+          const dy = Math.min(0, Math.max(256 - dh, 128 - dh * focal));
+          ctx.save();
+          ctx.translate((144 - dw) / 2, dy);
+          ctx.scale(k, k);
+          drawBuiltinBackdropImage(ctx, img);
+          ctx.restore();
+          if (!this.textures.exists(key)) this.textures.addCanvas(key, canvas);
+          if (this.bgOpen && this.sys && this.sys.isActive()) this.refreshBgPanel();
+        } catch (e) {
+          // keep the placeholder tile
+        }
+      };
+      const ready = loadBuiltinBackgroundImage(item.id, (img) => {
+        this.bgThumbLoading.delete(key);
+        if (img) paint(img);
+      });
+      if (ready) {
+        this.bgThumbLoading.delete(key);
+        paint(ready);
+        return this.textures.exists(key) ? key : null;
       }
+      return null;
     }
     if (this.bgThumbLoading.has(key)) return null;
     const src = getLibraryBackground(item.id);

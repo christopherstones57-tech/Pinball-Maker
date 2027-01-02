@@ -4,9 +4,8 @@
 import { TABLE, WALL_DEFS, LANE_GATE } from './table.js';
 import { normalizeTableColors, colorHex, lightenColor, darkenColor } from './palette.js';
 import { isBumperBlock } from './blocks.js';
-import { isBuiltinBg, isGifDataUrl, resolveBgImage } from './backgrounds.js';
+import { isBuiltinBg, isGifDataUrl, resolveBgImage, builtinBackgroundImage } from './backgrounds.js';
 import { loadGifAnimation } from './gif.js';
-import { drawExtraBuiltinBackdrop } from './builtinart.js';
 
 function canvasOf(scene, key, w, h, draw) {
   if (scene.textures.exists(key)) return;
@@ -84,12 +83,13 @@ export function makeTableBackdrop(scene, colors) {
 }
 
 // --- built-in table backgrounds ------------------------------------------
-// Selectable backdrops drawn in code at playfield resolution: a bright yellow
-// "Stonkies Pinball." logo table, a neon pinball emblem table, and the extra
-// painted scenes in builtinart.js (neon city, gothic moon, desert sphinx,
-// cursed arcade and dragon castle). They sit under the neon walls, lane
-// inserts, drain and cabinet frame the same way an imported photo does, but
-// without the dark photo veil.
+// Selectable backdrops at playfield resolution: a bright yellow "Stonkies
+// Pinball." logo table and a neon pinball emblem table drawn in code, plus
+// five illustrated backdrops loaded from full-quality PNGs in
+// assets/backgrounds (neon city, gothic moon, desert sphinx, cursed arcade and
+// dragon castle). They sit under the neon walls, lane inserts, drain and
+// cabinet frame the same way an imported photo does, but without the dark
+// photo veil.
 
 function builtinBolt(ctx, pts, color, width) {
   ctx.save();
@@ -511,7 +511,63 @@ function drawStonkiesBuiltin(ctx) {
 export function drawBuiltinBackdrop(ctx, id) {
   if (id === 'stonkies') drawStonkiesBuiltin(ctx);
   else if (id === 'neon') drawNeonBuiltin(ctx);
-  else drawExtraBuiltinBackdrop(ctx, id);
+}
+
+const builtinImageCache = new Map();
+
+// Decode an illustrated built-in backdrop once and keep the image for the
+// current session. Returns the image synchronously when it is already loaded,
+// otherwise calls onLoad(img or null) when it finishes and returns null.
+export function loadBuiltinBackgroundImage(id, onLoad) {
+  const src = builtinBackgroundImage('builtin:' + id);
+  if (!src) {
+    if (onLoad) onLoad(null);
+    return null;
+  }
+  let entry = builtinImageCache.get(id);
+  if (!entry) {
+    const img = new Image();
+    entry = { img, loaded: false, failed: false, waiters: [] };
+    builtinImageCache.set(id, entry);
+    img.onload = () => {
+      entry.loaded = true;
+      const waiters = entry.waiters.splice(0);
+      for (const cb of waiters) cb(img);
+    };
+    img.onerror = () => {
+      entry.failed = true;
+      const waiters = entry.waiters.splice(0);
+      for (const cb of waiters) cb(null);
+    };
+    img.src = src;
+  }
+  if (entry.loaded) return entry.img;
+  if (entry.failed) {
+    if (onLoad) onLoad(null);
+    return null;
+  }
+  if (onLoad) entry.waiters.push(onLoad);
+  return null;
+}
+
+// Paint an illustrated built-in backdrop into the playfield. The original
+// picture keeps its full resolution and transparency: it is cover-fitted so
+// only its transparent border can fall outside, with the dark table floor
+// showing through the transparent corners.
+export function drawBuiltinBackdropImage(ctx, img) {
+  const W = TABLE.W;
+  const H = TABLE.H;
+  ctx.fillStyle = '#04051a';
+  ctx.fillRect(0, 0, W, H);
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  const k = Math.max(W / iw, H / ih);
+  const dw = iw * k;
+  const dh = ih * k;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
 }
 
 // The playfield backdrop: either the built-in neon artwork, a built-in or
@@ -526,7 +582,11 @@ function drawBackdropBase(ctx, photo, colors) {
   const H = TABLE.H;
   const builtinId = photo && typeof photo === 'object' && photo.builtin ? photo.builtin : null;
   if (builtinId) {
-    drawBuiltinBackdrop(ctx, builtinId);
+    if (photo.image) drawBuiltinBackdropImage(ctx, photo.image);
+    else {
+      ctx.fillStyle = '#04051a';
+      ctx.fillRect(0, 0, W, H);
+    }
   } else if (photo) {
     const iw = photo.naturalWidth || photo.width;
     const ih = photo.naturalHeight || photo.height;
@@ -1012,14 +1072,37 @@ export function applyTableBackdrop(scene, bg, onReady, colors) {
     stopSceneAnimatedBackdrop(scene, null);
     const id = bg.slice(8);
     const key = `${baseKey}-builtin-${id}`;
-    if (!scene.textures.exists(key)) {
-      canvasOf(scene, key, 1080, TABLE.H * 2, (ctx) => {
-        ctx.scale(2, 2);
-        drawBackdrop(ctx, { builtin: id }, theme);
-      });
+    if (scene.textures.exists(key)) {
+      if (onReady) onReady(key);
+      return key;
     }
-    if (onReady) onReady(key);
-    return key;
+    if (builtinBackgroundImage(bg)) {
+      const paint = (img) => {
+        if (!img) {
+          if (onReady) onReady(baseKey);
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = 1080;
+        canvas.height = TABLE.H * 2;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(2, 2);
+        drawBackdrop(ctx, { builtin: id, image: img }, theme);
+        if (scene.textures.exists(key)) scene.textures.remove(key);
+        scene.textures.addCanvas(key, canvas);
+        if (onReady) onReady(key);
+      };
+      const cached = loadBuiltinBackgroundImage(id, (img) => {
+        if (!img) {
+          if (onReady) onReady(baseKey);
+          return;
+        }
+        paint(img);
+      });
+      if (cached) paint(cached);
+      return scene.textures.exists(key) ? key : baseKey;
+    }
+    return baseKey;
   }
 
   const src = resolveBgImage(bg);
