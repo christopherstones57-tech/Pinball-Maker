@@ -189,7 +189,9 @@ export function buildHostConfig(config) {
 
 // files: [{ name, data }] of the player resources (including the player's
 // index.html under its original path). Returns the complete payload file list
-// with index.html at the root and both generated JSON files added.
+// with index.html at the root and both generated JSON files added. Table
+// pictures are written as their own small files so game-data.json stays small
+// even with many GIFs; the player loads them before starting a table.
 export function assemblePayloadFiles({ config, tables, files }) {
   const out = [];
   let sawIndex = false;
@@ -203,8 +205,39 @@ export function assemblePayloadFiles({ config, tables, files }) {
     }
   }
   if (!sawIndex) throw new Error('The player entry page (player/index.html) is missing.');
-  out.push({ name: GAME_DATA_FILE, data: new TextEncoder().encode(JSON.stringify(buildGameData(config, tables))) });
-  out.push({ name: HOST_CONFIG_FILE, data: new TextEncoder().encode(JSON.stringify(buildHostConfig(config))) });
+  const mediaFiles = [];
+  const encoder = new TextEncoder();
+  const mediaTables = (tables || []).map((t, ti) => {
+    const layout = t && t.layout;
+    if (!layout || typeof layout !== 'object') return t;
+    let changed = false;
+    let bg = layout.bg;
+    let bgMedia = layout.bgMedia;
+    if (typeof bg === 'string' && bg.startsWith('data:image/')) {
+      const name = `media/t${ti}-bg.txt`;
+      mediaFiles.push({ name, data: encoder.encode(bg) });
+      bg = null;
+      bgMedia = name;
+      changed = true;
+    }
+    let decals = layout.decals;
+    if (Array.isArray(layout.decals) && layout.decals.length) {
+      decals = layout.decals.map((d, di) => {
+        if (!d || typeof d.src !== 'string' || !d.src.startsWith('data:image/')) return d;
+        const name = `media/t${ti}-d${di}.txt`;
+        mediaFiles.push({ name, data: encoder.encode(d.src) });
+        changed = true;
+        const copy = { ...d, media: name };
+        delete copy.src;
+        return copy;
+      });
+    }
+    if (!changed) return t;
+    return { ...t, layout: { ...layout, bg, bgMedia, decals } };
+  });
+  out.push(...mediaFiles);
+  out.push({ name: GAME_DATA_FILE, data: encoder.encode(JSON.stringify(buildGameData(config, mediaTables))) });
+  out.push({ name: HOST_CONFIG_FILE, data: encoder.encode(JSON.stringify(buildHostConfig(config))) });
   return out;
 }
 

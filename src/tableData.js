@@ -316,6 +316,7 @@ let imageDb = null;
 let imageDbTried = false;
 let imageDbPromise = null;
 let imageWriteChain = Promise.resolve();
+let imageWriteOk = true;
 let imageStorageMode = 'local';
 
 function isTableImageKey(key) {
@@ -429,6 +430,12 @@ function readStoredImage(key) {
   } catch (e) {
     return null;
   }
+}
+
+// Resolve once every queued image save has finished; false means at least one
+// picture could not be stored by the device.
+export function flushTableImages() {
+  return imageWriteChain.then(() => imageWriteOk).catch(() => false);
 }
 
 // Move the table images into IndexedDB and load them into memory. Called once
@@ -611,12 +618,35 @@ function persist(store) {
           for (const k of removals) {
             if (!imageMem.has(k)) imageStored.delete(k);
           }
+          // IndexedDB owns the new pictures now; drop their old localStorage copies.
+          removeLegacyImages([...desired.keys(), ...stale]);
+          imageWriteOk = true;
+          return true;
         }
-        return saved;
+        // IndexedDB failed: keep a localStorage copy so the pictures survive.
+        let localOk = true;
+        for (const [k, v] of writes) {
+          try {
+            window.localStorage.setItem(k, v);
+          } catch (e) {
+            localOk = false;
+          }
+        }
+        for (const k of removals) {
+          try {
+            window.localStorage.removeItem(k);
+          } catch (e) {
+            // ignore
+          }
+        }
+        imageWriteOk = localOk;
+        return false;
       });
+    } else {
+      // Everything is already in IndexedDB; old localStorage copies can go.
+      removeLegacyImages([...desired.keys(), ...stale]);
+      imageWriteOk = true;
     }
-    // IndexedDB owns the pictures now; drop any old localStorage copies.
-    removeLegacyImages([...desired.keys(), ...stale]);
     cache = store;
     return { ok: true, bgSaved: true };
   }

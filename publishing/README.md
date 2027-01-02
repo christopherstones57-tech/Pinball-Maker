@@ -10,6 +10,10 @@ new in-app **EXPORT AS WINDOWS GAME (.EXE)** feature.
 - `gamejolt-listing.md` — title, short description, full description, tags, controls
 - `artwork/` — ready-to-upload capsule images, cover, banner, screenshots
 
+## What's new in 0.7.11
+
+Pinball Maker 0.7.11 makes exported games carry every imported GIF and picture: table images are now written as separate files in the exported game instead of one huge data file, and the exported player loads them all before starting a table. Saving a table also waits for its pictures to finish storing, with a clear message if the device cannot store one.
+
 ## What's new in 0.7.10
 
 Pinball Maker 0.7.10 fixes saving tables with imported GIFs and photos: table pictures are now kept in browser IndexedDB storage instead of the small localStorage quota, so tables with several GIFs save reliably and reload with every picture intact. Existing saved pictures are moved over automatically.

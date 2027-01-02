@@ -36,6 +36,7 @@ import {
   GRID,
   loadActiveLayout,
   saveActiveLayout,
+  flushTableImages,
   getActiveTableName,
   getDraft,
   setDraft
@@ -3275,14 +3276,18 @@ export class MakerScene extends Phaser.Scene {
     this.toastMsg(this.snapOn ? 'Grid snap on' : 'Grid snap off');
   }
 
-  saveTable() {
+  async saveTable() {
     setDraft(this.layout);
     const res = saveActiveLayout(this.layout);
     const name = getActiveTableName();
-    if (res.ok && res.bgSaved) this.toastMsg(`Saved to "${name}" — this is now the active table`);
-    else if (res.ok) this.toastMsg(`Saved to "${name}", but the photo is too large to store`);
-    else this.toastMsg('Could not save on this device');
-    if (res.ok) haptic('impact');
+    if (res.ok) {
+      const picsOk = await flushTableImages();
+      if (res.bgSaved && picsOk) this.toastMsg(`Saved to "${name}" — this is now the active table`);
+      else this.toastMsg(`Saved to "${name}", but a picture could not be stored on this device`);
+      haptic('impact');
+    } else {
+      this.toastMsg('Could not save on this device');
+    }
     this.updateBar();
   }
 

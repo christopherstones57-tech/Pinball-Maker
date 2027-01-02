@@ -4,7 +4,7 @@
 // the export itself. Build EXE packages the player, its resources and the
 // chosen tables into one standalone Windows executable.
 
-import { listTables, getTable, buildThumbnail } from '../tableData.js';
+import { listTables, getTable, buildThumbnail, flushTableImages } from '../tableData.js';
 import { resolveBgImage } from '../backgrounds.js';
 import { MUSIC_TRACKS } from '../music.js';
 import {
@@ -553,6 +553,11 @@ export class ExportWindow {
   }
 
   async collectTables() {
+    try {
+      await flushTableImages();
+    } catch (e) {
+      // the in-memory tables are still complete
+    }
     const out = [];
     for (const id of this.selectedTableIds()) {
       const t = getTable(id);

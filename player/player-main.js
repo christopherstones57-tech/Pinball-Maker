@@ -25,6 +25,44 @@ function showBootError(err) {
   box.textContent = `The game could not start.\n\n${msg}`;
 }
 
+// Table pictures in an export travel as separate files next to game-data.json
+// so large GIFs never bloat the JSON. Fetch them back into the table layouts
+// before the tables are handed to the game.
+async function loadGameMedia(data) {
+  const jobs = [];
+  const fetchInto = (path, apply) => {
+    if (typeof path !== 'string' || !path) return;
+    jobs.push(
+      fetch(path, { cache: 'no-store' })
+        .then((res) => (res.ok ? res.text() : ''))
+        .then((text) => {
+          if (text) apply(text);
+        })
+        .catch(() => {})
+    );
+  };
+  for (const t of data.tables || []) {
+    const layout = t && t.layout;
+    if (!layout || typeof layout !== 'object') continue;
+    if (!layout.bg && typeof layout.bgMedia === 'string') {
+      fetchInto(layout.bgMedia, (text) => {
+        layout.bg = text;
+      });
+    }
+    if (Array.isArray(layout.decals)) {
+      for (const d of layout.decals) {
+        if (!d || typeof d.src === 'string') continue;
+        if (typeof d.media === 'string') {
+          fetchInto(d.media, (text) => {
+            d.src = text;
+          });
+        }
+      }
+    }
+  }
+  if (jobs.length) await Promise.all(jobs);
+}
+
 export function applyExportMusic(cfg) {
   try {
     if (window.localStorage.getItem('pinballMaker.music.v1') !== null) return;
@@ -45,6 +83,7 @@ async function boot() {
   if (!data || !Array.isArray(data.tables) || !data.tables.length) {
     throw new Error('This game has no tables');
   }
+  await loadGameMedia(data);
   const start = normaliseStartConfig(data.start);
   const win = data.window && typeof data.window === 'object' ? data.window : {};
   const cfg = {

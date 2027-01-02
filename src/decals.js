@@ -72,9 +72,13 @@ export function decalContains(d, x, y) {
 }
 
 export function decalTextureKey(src) {
-  let h = 7;
-  for (let i = 0; i < src.length; i += 61) h = (h * 31 + src.charCodeAt(i)) | 0;
-  return `decal-${src.length}-${h}`;
+  let h = 2166136261 >>> 0;
+  const s = String(src || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `decal-${s.length}-${h.toString(36)}`;
 }
 
 // Paint a decal onto a texture canvas once the browser has decoded its data URL.

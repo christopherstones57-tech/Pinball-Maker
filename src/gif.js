@@ -5,14 +5,18 @@
 
 import { isGifDataUrl } from './backgrounds.js';
 
-const MAX_CACHE = 6;
+const MAX_CACHE = 24;
 const DEFAULTS = { maxDim: 400, maxFrames: 60, maxPixels: 2400000 };
 const cache = new Map();
 
 function cacheKey(src, opts) {
-  let h = 7;
-  for (let i = 0; i < src.length; i += 113) h = (h * 31 + src.charCodeAt(i)) | 0;
-  return `${src.length}-${h}-${opts.maxDim}-${opts.maxFrames}-${opts.maxPixels}`;
+  let h = 2166136261 >>> 0;
+  const s = String(src || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `${s.length}-${h.toString(36)}-${opts.maxDim}-${opts.maxFrames}-${opts.maxPixels}`;
 }
 
 // Decode a GIF data URL into scaled frame canvases with their delays in ms.
